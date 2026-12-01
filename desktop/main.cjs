@@ -33,9 +33,9 @@ let closePrompt = false, confirmedWindowExit = false;
 let restartAfterShutdown = false;
 let vpnQuitFailed = false;
 async function restartForDirectConnection() {
-  if (await vpn?.proxyUrl()) throw new Error('请先完全退出 Codex，再从 VPN 面板打开，避免丢失代理设置。');
+  const proxy = await vpn?.proxyUrl() || null;
   const target = await codexRestarter.probe();
-  if (target.running) await codexRestarter.restart(target);
+  if (target.running) await codexRestarter.restart(target, { proxy });
   await storage.record('operation', { operation: 'restart-codex', outcome: 'ok' });
 }
 function showWindow() {
@@ -429,7 +429,6 @@ else {
           return { ok: true };
         }
         if (route === 'restart-codex') {
-          if (await vpn.proxyUrl()) throw new Error('VPN 已连接。请保存工作并退出 Codex，再从 VPN 面板打开。');
           if (restartingCodex) throw new Error('Codex 正在重启，请稍候。');
           restartingCodex = true;
           try {
@@ -439,7 +438,11 @@ else {
               detail: target.running ? '将关闭所有窗口并中断请求。' : '',
               buttons: ['取消', target.running ? '重启' : '打开'], defaultId: 0, cancelId: 0 });
             if (confirmation.response !== 1) return { canceled: true };
-            const result = await manager.exclusive(() => codexRestarter.restart(target));
+            const result = await manager.exclusive(async () => {
+              // Re-read after confirmation: never reopen without a required VPN proxy.
+              const proxy = await vpn.proxyUrl();
+              return codexRestarter.restart(target, { proxy });
+            });
             await storage.record('operation', { operation: 'restart-codex', outcome: 'ok' });
             return { ok: true, result };
           } catch (error) {

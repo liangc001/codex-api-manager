@@ -492,13 +492,29 @@ function refreshOne(p) {
   run(async () => { notice(`查询 ${p.name}…`); const { result } = await api('refresh', { id: p.id }); notice(result.status === 'ok' ? '用量已更新' : `${p.name}：${result.message}`, result.status === 'error'); });
 }
 $('add').onclick = () => openEditor();
-$('restart-codex').onclick = () => run(async () => {
+function restartCodex() {
+  if (busy) {
+    $('restart-reminder').querySelector('p').textContent = '请等待当前操作完成后重试。';
+    return;
+  }
+  return run(async () => {
   if (isClaude()) { await api('open-claude-cli', {}); notice('已打开新的 Claude Code CLI。'); return; }
-  const b = $('restart-codex'); b.disabled = true;
+  const b = $('restart-codex'), now = $('restart-now'); b.disabled = now.disabled = true;
+  $('restart-later').disabled = $('close-restart-reminder').disabled = true;
+  now.querySelector('span').textContent = '重启中…';
+  $('restart-reminder').querySelector('p').textContent = '请在确认后等待 Codex 重新打开。';
   try { const result = await api('restart-codex', {}); if (!result.canceled) { setRestartNeeded(false); if (guideStep === 3) guideStep = 4; notice('Codex 已重新打开。'); } }
-  finally { b.disabled = false; }
-});
-$('restart-now').onclick = () => $('restart-codex').click();
+  catch (error) { $('restart-reminder').querySelector('p').textContent = error.message; throw error; }
+  finally {
+    b.disabled = now.disabled = false;
+    $('restart-later').disabled = $('close-restart-reminder').disabled = false;
+    now.querySelector('span').textContent = '立即重启';
+    if ($('restart-reminder').querySelector('p').textContent === '请在确认后等待 Codex 重新打开。')
+      $('restart-reminder').querySelector('p').textContent = '重新加载配置，继续你的对话。';
+  }
+  });
+}
+$('restart-codex').onclick = $('restart-now').onclick = restartCodex;
 $('restart-later').onclick = $('close-restart-reminder').onclick = () => { restartDismissed = true; renderRestartReminder(); };
 async function testProfile(p) {
   await run(async () => {
@@ -806,7 +822,29 @@ setInterval(async () => {
   const requestedClient = client;
   try { const metrics = await api('metrics'); if (client === requestedClient && document.body.dataset.client === client) renderMetrics(metrics); } catch {} finally { metricsBusy = false; }
 }, 1000);
+const reminderNodes = [$('update-banner'), $('restart-reminder')];
+let reminderDialogs = [];
+for (const node of reminderNodes) node.setAttribute('popover', 'manual');
+function syncReminderLayers() {
+  const parent = reminderDialogs.filter(dialog => dialog.matches(':modal')).at(-1) || document.body;
+  for (const node of reminderNodes) {
+    if ((node.hidden || node.parentElement !== parent) && node.matches(':popover-open')) node.hidePopover();
+    // A popover outside a modal dialog remains inert even in the top layer.
+    // Host it in the active dialog, then promote it above that dialog's backdrop.
+    if (node.parentElement !== parent) parent.append(node);
+    if (!node.hidden && !node.matches(':popover-open')) node.showPopover();
+  }
+}
+const reminderDialogObserver = new MutationObserver(records => {
+  for (const { target } of records) {
+    reminderDialogs = reminderDialogs.filter(dialog => dialog !== target && dialog.matches(':modal'));
+    if (target.matches(':modal')) reminderDialogs.push(target);
+  }
+  layoutFloatingReminders();
+});
+for (const dialog of document.querySelectorAll('dialog')) reminderDialogObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
 function layoutFloatingReminders() {
+  syncReminderLayers();
   const updateHeight = $('update-banner').hidden ? 0 : $('update-banner').offsetHeight;
   const restartHeight = $('restart-reminder').hidden ? 0 : $('restart-reminder').offsetHeight;
   document.body.classList.toggle('update-floating-open', updateHeight > 0);
@@ -852,7 +890,7 @@ $('check-update').onclick = async () => {
 $('install-update').onclick = async () => {
   if (busy || !updateState?.canInstall) return;
   busy = true;
-  try { await api('install-update', {}); } catch (error) { notice(error.message, true); }
+  try { await api('install-update', {}); } catch (error) { $('update-detail').textContent = error.message; notice(error.message, true); }
   finally { busy = false; pollUpdate(); }
 };
 async function pollUpdate() {

@@ -3,13 +3,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { managerWindow } from './desktop-unlock.mjs';
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'manager-update-ui-'));
 const env = { ...process.env, CODEX_HOME: path.join(temp, 'codex'), CODEX_MANAGER_TEST_DATA: path.join(temp, 'data'), PORTABLE_EXECUTABLE_DIR: temp };
 delete env.ELECTRON_RUN_AS_NODE;
+const password = env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD; delete env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD;
 const executable = process.argv[2];
 const app = await electron.launch({ ...(executable ? { executablePath: path.resolve(executable), args: [] } : { args: ['.'] }), env });
 try {
-  const page = await app.firstWindow(), errors = [];
+  const page = await managerWindow(app, password), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.waitForFunction(() => document.querySelector('#count').textContent === '0');
   await page.locator('#close-guide').click();
@@ -32,10 +34,31 @@ try {
   await page.locator('#check-update').click();
   await page.locator('#update-banner').waitFor({ state: 'visible' });
   assert.ok((await page.locator('#update-title').textContent()).includes('1.0.28'));
+  assert.equal(await page.locator('#settings-dialog').evaluate(node => node.open), true);
+  assert.equal(await page.locator('#update-banner').evaluate(node => node.matches(':popover-open') && node.closest('dialog')?.id === 'settings-dialog'), true);
+  await fs.mkdir('test-output', { recursive: true });
+  await page.screenshot({ path: 'test-output/update-above-settings.png' });
+  await page.locator('#install-update').click();
+  await page.waitForFunction(() => document.querySelector('#install-update').disabled);
+  await page.waitForFunction(() => !document.querySelector('#install-update').disabled);
+  assert.equal(await app.evaluate(({ app }) => app.updateQA.installs), 1);
+  assert.equal(await page.locator('#settings-dialog').evaluate(node => node.open), true);
+  await app.evaluate(({ app }) => { app.updateQA.installs = 0; });
+  // Open another modal over settings, then close it; notifications must follow
+  // the active modal rather than becoming inert behind its backdrop.
+  await page.evaluate(() => document.querySelector('#editor').showModal());
+  await page.waitForFunction(() => document.querySelector('#update-banner').closest('dialog')?.id === 'editor');
+  await page.locator('#update-later').click();
+  await page.evaluate(() => document.querySelector('#editor').close());
+  await page.locator('#check-update').click();
+  await page.waitForFunction(() => document.querySelector('#update-banner').matches(':popover-open'));
+  await page.locator('#update-later').click();
   await page.locator('#auto-updates').uncheck();
   await page.locator('#save-settings').click();
   await page.waitForFunction(() => document.querySelector('#settings-notice').textContent === '已保存');
+  await page.locator('#check-update').click();
   await page.locator('#close-settings').click();
+  assert.equal(await page.locator('#update-banner').evaluate(node => node.parentElement === document.body && node.matches(':popover-open')), true);
   assert.equal(JSON.parse(await fs.readFile(path.join(temp, 'data', 'settings.json'), 'utf8')).autoUpdates, false);
   await page.locator('#update-later').click();
   await page.evaluate(() => pollUpdate());

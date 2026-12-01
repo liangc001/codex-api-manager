@@ -1,5 +1,13 @@
 /* Current connection, monitor placement and categorized settings. */
 :root { --font-body: 13px; --font-caption: 12px; --font-section: 14px; --font-dialog: 20px; }
+/* These cards use the browser top layer, including while settings is modal. */
+:is(#restart-reminder, #update-banner)[popover] { inset: auto 24px 24px auto; color: var(--ink); font: inherit; }
+:is(#restart-reminder, #update-banner)::backdrop { background: transparent; pointer-events: none; }
+.update-floating-open #restart-reminder[popover] { bottom: calc(var(--update-reminder-height) + 36px); }
+#restart-reminder[hidden], #update-banner[hidden] { display: none !important; }
+body.busy #restart-now:not(:disabled) { pointer-events: auto; opacity: 1; }
+@media (max-width: 640px) { :is(#restart-reminder, #update-banner)[popover] { right: 16px; bottom: 16px; } }
+@media (max-width: 640px) { .update-floating-open #restart-reminder[popover] { bottom: calc(var(--update-reminder-height) + 28px); } }
 .client-switcher { display: flex; gap: 4px; padding-bottom: 10px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
 .client-switcher > button { min-height: 38px; padding-inline: 12px; border: 1px solid transparent; background: transparent; box-shadow: none; }
 .client-switcher > button[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--surface, white)); font-weight: 600; }

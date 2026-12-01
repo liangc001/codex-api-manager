@@ -61,6 +61,8 @@ try {
     exit 0
   }
   if ($inputData.action -ne 'restart' -or $target.executable -ne $inputData.expectedExecutable) { throw 'Codex 安装位置发生变化，请重新点击重启。' }
+  $proxy = $inputData.proxy
+  if ($proxy -and $proxy -notmatch '^http://127\.0\.0\.1:([1-9][0-9]{0,4})$') { throw 'Codex 代理地址无效。' }
   foreach ($item in $processes) {
     if ($item.ParentProcessId -notin $processes.ProcessId) {
       $process = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
@@ -77,7 +79,18 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(5)
   while ((@(Find-Processes $target.executable)).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
   if ((@(Find-Processes $target.executable)).Count -gt 0) { throw '无法关闭 Codex，请检查权限或手动退出后重试。' }
-  if ($target.appId) {
+  if ($proxy) {
+    # Direct launch preserves the process proxy. Explorer activation would discard it.
+    $launch = [Diagnostics.ProcessStartInfo]::new($target.executable)
+    $launch.UseShellExecute = $false
+    $launch.WorkingDirectory = [IO.Path]::GetDirectoryName($target.executable)
+    foreach ($name in @('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy')) { $launch.EnvironmentVariables[$name] = $proxy }
+    foreach ($name in @('NO_PROXY','no_proxy')) { $launch.EnvironmentVariables[$name] = 'localhost,127.0.0.1,::1' }
+    $launch.Arguments = '--proxy-server=' + $proxy + ' --proxy-bypass-list="localhost;127.0.0.1;[::1]"'
+    $child = [Diagnostics.Process]::Start($launch)
+    if (-not $child) { throw 'Codex 未能重新启动。' }
+    $child.Dispose()
+  } elseif ($target.appId) {
     Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList ('shell:AppsFolder\' + $target.appId) -WindowStyle Hidden
   } else {
     Start-Process -FilePath $target.executable -WorkingDirectory ([IO.Path]::GetDirectoryName($target.executable)) -WindowStyle Hidden
@@ -114,7 +127,15 @@ function run(input) {
   });
 }
 
+function restartInput(target, { proxy = null } = {}) {
+  if (proxy !== null) {
+    const match = typeof proxy === 'string' && /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(proxy);
+    if (!match || Number(match[1]) > 65535) throw new Error('Codex 代理地址无效。');
+  }
+  return { action: 'restart', expectedExecutable: target.executable, proxy };
+}
 module.exports = {
   probe: () => run({ action: 'probe' }),
-  restart: target => run({ action: 'restart', expectedExecutable: target.executable }),
+  restart: (target, options) => run(restartInput(target, options)),
+  restartInput,
 };
