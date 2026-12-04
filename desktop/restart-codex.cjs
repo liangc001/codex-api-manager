@@ -14,7 +14,7 @@ function Find-Codex {
     if ($application) {
       $executable = [IO.Path]::GetFullPath((Join-Path $package.InstallLocation $application.Executable))
       if ($executable.StartsWith($package.InstallLocation + '\', [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $executable -PathType Leaf)) {
-        return @{ executable = $executable; appId = $package.PackageFamilyName + '!' + $application.Id }
+        return @{ executable = $executable; appId = $package.PackageFamilyName + '!' + $application.Id; version = $package.Version.ToString() }
       }
     }
   }
@@ -42,13 +42,21 @@ function Find-Codex {
       return @{ executable = [IO.Path]::GetFullPath($executable); appId = $null }
     }
   }
-  throw '未找到 Codex 桌面 App，请先安装或手动打开 Codex。'
+  return $null
 }
 function Find-Processes($executable) {
   @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $executable })
 }
 try {
   $target = Find-Codex
+  if ($inputData.action -eq 'installation') {
+    if (-not $target) { @{ installed = $false } | ConvertTo-Json -Compress; exit 0 }
+    $version = $target.version
+    if (-not $version) { $version = (Get-Item -LiteralPath $target.executable).VersionInfo.ProductVersion }
+    @{ installed = $true; version = $version } | ConvertTo-Json -Compress
+    exit 0
+  }
+  if (-not $target) { throw '未找到 Codex 桌面 App，请先安装或手动打开 Codex。' }
   $processes = @(Find-Processes $target.executable)
   if ($inputData.action -eq 'probe') {
     $roots = @($processes | Where-Object { $_.ParentProcessId -notin $processes.ProcessId })
@@ -136,6 +144,7 @@ function restartInput(target, { proxy = null } = {}) {
 }
 module.exports = {
   probe: () => run({ action: 'probe' }),
+  installation: () => run({ action: 'installation' }),
   restart: (target, options) => run(restartInput(target, options)),
   restartInput,
 };

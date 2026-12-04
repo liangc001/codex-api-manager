@@ -197,6 +197,9 @@ else {
       fixtureArgs: vpnFixture ? [vpnHome, path.join(dataRoot, 'vpn-fixture-runtime'), process.env.API_SWITCHBOARD_VPN_TEST_BASE, process.env.API_SWITCHBOARD_VPN_TEST_RELAY] : undefined });
     const network = createVpnNetwork(vpn, session);
     const forPartition = scope => network(scope, (url, options) => session.fromPartition(scope).fetch(url, options));
+    const { CodexInstaller, OFFICIAL_PAGE } = require('./codex-install.cjs');
+    const codexInstaller = new CodexInstaller({ directory: path.join(dataRoot, 'cache', 'codex-install'),
+      fetcher: forPartition('codex-install'), environment: async () => childProxyEnvironment(await vpn.proxyUrl()) });
     const { MonitorController } = await import('../monitor.mjs');
     const { createMonitorRequester } = require('./monitor-transport.cjs');
     controller = new MonitorController(manager, { requester: createMonitorRequester({ fetch: forPartition('codex-monitor-network') }) });
@@ -245,6 +248,14 @@ else {
         if (quitRequested) throw new Error('程序正在等待请求完成并退出。');
         if (route === 'check-update') return await updater.check();
         if (['downloading', 'installing'].includes(updater.status.phase)) throw new Error('软件正在更新，请稍候。');
+        if (route === 'codex-installation') return await codexInstaller.check(input.refresh === true);
+        if (route === 'install-codex') return await codexInstaller.start();
+        if (route === 'codex-official-page') { await shell.openExternal(OFFICIAL_PAGE); return { ok: true }; }
+        if (route === 'interface-mode') {
+          if (!['simple', 'full'].includes(input.mode)) throw new Error('界面模式无效。');
+          await manager.exclusive(() => storage.update({ ...storage.settings, interfaceMode: input.mode }, manager, controller.monitor));
+          return { mode: storage.settings.interfaceMode };
+        }
         if (route === 'links') return { links: await links.list(), groups: LINK_GROUPS };
         if (route === 'links-save') return { links: await links.save(input) };
         if (route === 'links-delete') return { links: await links.remove(input.id) };

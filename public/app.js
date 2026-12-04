@@ -172,6 +172,7 @@ async function load() {
     if (!isClaude() && !state.profiles.length && !dismissed) startGuide();
   }
   renderGuide();
+  window.dispatchEvent(new Event('manager-state'));
 }
 async function run(fn) {
   if (busy) return;

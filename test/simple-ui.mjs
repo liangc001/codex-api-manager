@@ -1,0 +1,111 @@
+import { _electron as electron } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { managerWindow } from './desktop-unlock.mjs';
+
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'switchboard-simple-'));
+const env = { ...process.env, CODEX_HOME: path.join(root, 'codex'), CLAUDE_CONFIG_DIR: path.join(root, 'claude'),
+  CODEX_MANAGER_TEST_DATA: path.join(root, 'data'), PORTABLE_EXECUTABLE_DIR: root, API_SWITCHBOARD_VPN_FIXTURE: '1' };
+const executable = process.argv[2] && path.resolve(process.argv[2]), password = env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD;
+if (executable) env.PORTABLE_EXECUTABLE_FILE = executable;
+delete env.ELECTRON_RUN_AS_NODE; delete env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD;
+let app;
+async function start() {
+  app = await electron.launch({ ...(executable ? { executablePath: executable, args: [] } : { args: ['.'] }), env });
+  return managerWindow(app, password);
+}
+try {
+  const page = await start(), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.waitForFunction(() => document.querySelector('#count').textContent === '0');
+  await page.waitForFunction(() => !document.querySelector('#detect-codex').disabled && !document.querySelector('#codex-install-status').textContent.includes('检测'));
+  await app.evaluate(({ app, dialog }) => {
+    const req = process.mainModule.require, base = app.getAppPath();
+    const restart = req(base + '/desktop/restart-codex.cjs');
+    const { CodexInstaller } = req(base + '/desktop/codex-install.cjs');
+    app.simpleQA = { installed: false, installs: 0, restarts: 0, response: 1, fail: false };
+    CodexInstaller.prototype.check = async function () {
+      this.state = { installed: app.simpleQA.installed, phase: app.simpleQA.installed ? 'ready' : 'missing',
+        message: app.simpleQA.installed ? '已安装' : '尚未安装 Codex', version: app.simpleQA.installed ? 'fixture-version' : '' };
+      return this.status();
+    };
+    CodexInstaller.prototype.start = async function () {
+      app.simpleQA.installs++; this.state = { installed: false, phase: 'awaiting', message: '请在官方安装窗口完成安装' }; return this.status();
+    };
+    restart.probe = async () => ({ executable: 'C:\\fixture\\Codex.exe', running: true });
+    restart.restart = async () => { if (app.simpleQA.fail) throw new Error('模拟重启失败'); app.simpleQA.restarts++; return { restarted: true }; };
+    dialog.showMessageBox = async () => ({ response: app.simpleQA.response });
+  });
+  await page.locator('#close-guide').click();
+  await page.waitForFunction(() => !document.querySelector('#detect-codex').disabled);
+  await page.locator('#detect-codex').click();
+  await page.getByText('尚未安装 Codex', { exact: true }).waitFor();
+  await page.locator('#install-codex').click();
+  await page.getByText('请在官方安装窗口完成安装', { exact: true }).waitFor();
+  assert.equal(await page.locator('#install-codex').isDisabled(), true);
+  assert.equal(await app.evaluate(({ app }) => app.simpleQA.installs), 1);
+  await page.locator('#interface-toggle').click();
+  await page.waitForFunction(() => document.body.dataset.interface === 'simple');
+  assert.equal(await page.locator('.list-section').isVisible(), false);
+  assert.equal(await page.locator('#simple-start').isDisabled(), true);
+  await page.locator('#simple-add').click();
+  const form = page.locator('#profile-form');
+  await form.locator('[name=name]').fill('My API');
+  await form.locator('[name=url]').fill('https://api.example.invalid/v1');
+  await form.locator('[name=key]').fill('synthetic-key-simple');
+  await form.locator('[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('#simple-api option').textContent === 'My API');
+  assert.equal(await page.locator('#simple-start').isDisabled(), true);
+  await app.evaluate(({ app }) => { app.simpleQA.installed = true; });
+  await page.locator('#detect-codex').click();
+  await page.waitForFunction(() => !document.querySelector('#simple-start').disabled);
+  assert.equal(await page.locator('#install-codex').isVisible(), false);
+  await page.locator('#simple-start').click();
+  await page.getByText('已切换，Codex 已重新打开', { exact: true }).waitFor();
+  assert.equal(await app.evaluate(({ app }) => app.simpleQA.restarts), 1);
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'codex/auth.json'), 'utf8')).OPENAI_API_KEY, 'synthetic-key-simple');
+  await app.evaluate(({ app }) => { app.simpleQA.response = 0; });
+  await page.locator('#simple-start').click();
+  await page.getByText('API 已切换，稍后重启 Codex 即可', { exact: true }).waitFor();
+  assert.equal(await page.locator('#restart-reminder').isVisible(), true);
+  await app.evaluate(({ app }) => { app.simpleQA.response = 1; app.simpleQA.fail = true; });
+  await page.locator('#simple-start').click();
+  await page.locator('#simple-feedback').filter({ hasText: '模拟重启失败' }).waitFor();
+  assert.equal(await page.locator('#simple-start').isEnabled(), true);
+  await app.evaluate(({ app }) => { app.simpleQA.fail = false; });
+  await page.locator('#simple-start').click();
+  await page.getByText('已切换，Codex 已重新打开', { exact: true }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('#simple-start').disabled);
+  await fs.mkdir('test-output', { recursive: true });
+  for (const [width, theme] of [[1440, 'light'], [768, 'light'], [390, 'light'], [1080, 'dark'], [1080, 'rainbow']]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(theme => window.managerTheme.apply(theme), theme);
+    await page.waitForTimeout(250);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1));
+    assert.ok(await page.locator('#simple-workspace').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await page.screenshot({ path: `test-output/simple-${width}-${theme}.png`, fullPage: true });
+  }
+  await page.locator('#client-claude').click();
+  assert.equal(await page.locator('#codex-setup').isVisible(), false);
+  assert.ok((await page.locator('#simple-start').textContent()).includes('Claude Code'));
+  await page.locator('#client-codex').click();
+  const before = await fs.readFile(path.join(root, 'data/profiles.json'), 'utf8');
+  await page.locator('#interface-toggle').click();
+  await page.waitForFunction(() => document.body.dataset.interface === 'full');
+  assert.equal(await page.locator('.list-section').isVisible(), true);
+  assert.equal(await page.locator('.profile').count(), 1);
+  assert.equal(await fs.readFile(path.join(root, 'data/profiles.json'), 'utf8'), before);
+  await page.locator('#interface-toggle').click();
+  await page.waitForFunction(() => document.body.dataset.interface === 'simple');
+  assert.deepEqual(errors, []);
+  await app.close(); app = null;
+  const reopened = await start();
+  await reopened.waitForFunction(() => document.body.dataset.interface === 'simple');
+  assert.equal(await reopened.locator('#simple-api option').textContent(), 'My API');
+  console.log('Simple interface passed: actual save/switch, mocked install/restart, cancel/retry, full-mode return, unchanged profiles, persistence, client tabs, themes and responsive layouts.');
+} finally {
+  await app?.close();
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}

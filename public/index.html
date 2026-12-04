@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./workspace-ui.css">
   <link rel="stylesheet" href="./rainbow-theme.css">
   <link rel="stylesheet" href="./links-ui.css">
+  <link rel="stylesheet" href="./simple-ui.css">
   <script src="./theme.js"></script>
   <script src="./lucide.js" defer></script>
   <script src="./app.js" defer></script>
@@ -20,6 +21,7 @@
     <header>
       <div class="brand"><span class="brand-icon"><i data-lucide="square-terminal"></i></span><h1>API 切换台</h1></div>
       <div class="toolbar">
+        <button id="interface-toggle" type="button" title="切换到简洁版"><i data-lucide="panels-top-left"></i><span>简洁版</span></button>
         <button id="hide-to-tray" class="icon" title="收起到托盘" aria-label="收起到托盘" hidden><i data-lucide="panel-bottom-close"></i></button>
         <button id="help" class="icon" title="新手引导" aria-label="新手引导" aria-expanded="false" aria-controls="quick-guide"><i data-lucide="circle-help"></i></button>
         <button id="restart-codex" class="icon" title="重启 Codex App" aria-label="重启 Codex App" hidden><i data-lucide="rotate-cw"></i></button>
@@ -31,6 +33,23 @@
       <button id="client-codex" type="button" aria-pressed="true"><i data-lucide="square-terminal"></i>Codex</button>
       <button id="client-claude" type="button" aria-pressed="false"><i data-lucide="terminal"></i>Claude Code</button>
     </nav>
+    <section id="simple-workspace" class="simple-workspace" aria-label="快速切换">
+      <div class="simple-main" hidden>
+        <div class="simple-heading"><h2>选择 API</h2><span id="simple-connection" class="simple-connection">未配置</span></div>
+        <label for="simple-api">使用哪个 API</label>
+        <div class="simple-select-row"><select id="simple-api" aria-label="选择 API"></select><button id="simple-add" type="button" title="添加 API" aria-label="添加 API"><i data-lucide="plus"></i><span>添加</span></button></div>
+        <p id="simple-api-meta" class="simple-api-meta"></p>
+        <button id="simple-start" type="button" class="primary"><i data-lucide="arrow-right"></i><span>切换并重启 Codex</span></button>
+        <p id="simple-feedback" role="status" hidden></p>
+      </div>
+      <div id="codex-setup" class="codex-setup" hidden>
+        <span class="codex-setup-icon"><i data-lucide="square-terminal"></i></span>
+        <div class="codex-setup-copy"><strong>Codex</strong><span id="codex-install-status" role="status">正在检测安装…</span></div>
+        <button id="detect-codex" type="button" class="plain" title="重新检测 Codex 安装状态"><i data-lucide="refresh-cw"></i><span>检测</span></button>
+        <button id="install-codex" type="button" class="primary" hidden><i data-lucide="download"></i><span>一键安装</span></button>
+        <button id="codex-official-page" type="button" class="plain" hidden>官方下载<i data-lucide="arrow-up-right"></i></button>
+      </div>
+    </section>
     <section id="quick-links" class="quick-links" aria-label="快捷访问"><span class="quick-links-label">快捷访问</span><nav id="quick-links-list" aria-label="首页常用网站"></nav><button id="open-links" type="button" class="links-entry" aria-haspopup="dialog" aria-controls="links-dialog"><span>全部链接</span><i data-lucide="arrow-up-right"></i></button></section>
     <section id="vpn-workspace" aria-labelledby="vpn-title" hidden>
       <div class="vpn-heading">
@@ -272,5 +291,6 @@
   <script src="./session-repair-ui.js" defer></script>
   <script src="./vpn-ui.js" defer></script>
   <script src="./links-ui.js" defer></script>
+  <script src="./simple-ui.js" defer></script>
 </body>
 </html>

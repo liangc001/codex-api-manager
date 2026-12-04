@@ -27,16 +27,19 @@ function Get-ItemProperty {
 }
 function Get-Item { [PSCustomObject]@{ VersionInfo = [PSCustomObject]@{ ProductName = $env:TEST_PRODUCT } } }
 `;
-  async function probe(name, settings, expected, running = false) {
+  async function probe(name, settings, expected, running = false, action = 'probe') {
     const local = path.join(temp, name);
     await fs.mkdir(local, { recursive: true });
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(mocks + script, 'utf16le').toString('base64')], {
-      windowsHide: true, input: JSON.stringify({ action: 'probe' }), encoding: 'utf8', timeout: 15000,
+      windowsHide: true, input: JSON.stringify({ action }), encoding: 'utf8', timeout: 15000,
       env: { ...process.env, LOCALAPPDATA: local, ProgramFiles: local, 'ProgramFiles(x86)': local,
         TEST_PACKAGE: '', TEST_RUNNING: '', TEST_REGISTRY: '', TEST_PRODUCT: 'Codex', ...settings },
     });
     assert.ifError(result.error);
     const output = JSON.parse(result.stdout.replace(/^\uFEFF/, '').trim());
+    if (action === 'installation') {
+      assert.equal(result.status, 0); assert.equal(output.installed, !!expected); return;
+    }
     if (!expected) { assert.equal(result.status, 1); assert.match(output.error, /Codex/); }
     else {
       assert.equal(result.status, 0, output.error); assert.equal(output.executable, expected); assert.equal(output.running, running);
@@ -57,4 +60,7 @@ function Get-Item { [PSCustomObject]@{ VersionInfo = [PSCustomObject]@{ ProductN
   await probe('registry', { TEST_REGISTRY: registryDir }, customExe);
   await probe('running', { TEST_RUNNING: customExe }, customExe, true);
   await probe('chatgpt', { TEST_RUNNING: customExe, TEST_PRODUCT: 'ChatGPT' }, null);
+  await probe('installation-present', { TEST_PACKAGE: packageDir }, packagedExe, false, 'installation');
+  await probe('installation-missing', {}, null, false, 'installation');
+  await probe('installation-wrong-app', { TEST_RUNNING: customExe, TEST_PRODUCT: 'ChatGPT' }, null, false, 'installation');
 });
