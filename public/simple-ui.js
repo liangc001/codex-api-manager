@@ -5,6 +5,7 @@
     mode = value === 'simple' ? 'simple' : 'full';
     document.body.dataset.interface = mode;
     $('simple-workspace').querySelector('.simple-main').hidden = mode !== 'simple';
+    $('simple-network').hidden = mode !== 'simple';
     $('interface-toggle').querySelector('span').textContent = mode === 'simple' ? '完整版' : '简洁版';
     $('interface-toggle').title = mode === 'simple' ? '切换到完整版' : '切换到简洁版';
     $('interface-toggle').setAttribute('aria-label', $('interface-toggle').title);
@@ -24,14 +25,19 @@
     input.value = state.profiles.some(p => p.id === prior) ? prior : active?.id || state.profiles[0]?.id || '';
     selection[client] = input.value;
     const selected = state.profiles.find(p => p.id === input.value);
+    $('simple-client').value = client;
+    $('simple-workspace').dataset.empty = state.profiles.length ? 'no' : 'yes';
     $('simple-connection').textContent = active ? (!isClaude() && restartNeeded ? '待重启 · ' : '当前 · ') + active.name : '尚未切换';
     $('simple-connection').title = active?.name || '';
     $('simple-api-meta').textContent = selected ? new URL(selected.url).hostname + (selected.model ? ' · ' + selected.model : '') : '添加服务商地址和 Key 后即可使用';
     $('simple-start').disabled = actionPending || !selected?.hasKey || (!isClaude() && installation?.installed === false);
-    $('simple-start').querySelector('span').textContent = actionPending ? '正在处理…' : isClaude() ? '切换并打开 Claude Code' : '切换并重启 Codex';
+    $('simple-start').querySelector('span').textContent = actionPending ? '启动中…' : '启动';
+    $('simple-start').title = isClaude() ? '切换 API 并打开 Claude Code' : '切换 API 并重新打开 Codex';
     $('simple-api').disabled = actionPending;
     $('simple-add').disabled = actionPending;
-    $('codex-setup').hidden = isClaude();
+    $('codex-setup').hidden = isClaude() || (mode === 'simple' && (!installation || installation.installed === true));
+    $('simple-client').disabled = actionPending;
+    $('open-links').querySelector('span').textContent = mode === 'simple' ? '常用网站' : '全部链接';
     window.lucide?.createIcons();
   }
   function renderInstallation(value) {
@@ -80,6 +86,7 @@
     finally { changeModePending = false; $('interface-toggle').disabled = false; render(); }
   };
   $('simple-api').onchange = () => { selection[client] = $('simple-api').value; feedback(''); render(); };
+  $('simple-client').onchange = async () => { await selectClient($('simple-client').value); render(); };
   $('simple-add').onclick = () => $('add').click();
   $('simple-start').onclick = async () => {
     if (busy || actionPending) return;
@@ -100,10 +107,32 @@
           if (result.canceled) feedback('API 已切换，稍后重启 Codex 即可');
           else { setRestartNeeded(false); feedback('已切换，Codex 已重新打开'); }
         }
-      } catch (error) { feedback(error.message, true); throw error; }
+      } catch (error) { feedback(error.message, true); }
     });
     actionPending = false; render();
   };
+  let networkState;
+  function renderNetwork(value) {
+    networkState = value;
+    $('simple-network-status').textContent = value.error ? '连接异常' : value.busy ? '连接中…' : value.connected ? '已连接' : '未连接';
+    $('simple-network-status').title = value.error || '';
+    $('simple-network').dataset.connected = String(value.connected && !value.error);
+    $('simple-network-toggle').checked = value.connected || value.busy && value.canCancel;
+    $('simple-network-toggle').disabled = !value.configured || value.busy || value.unavailable;
+    $('simple-network-toggle').closest('label').hidden = !value.configured;
+    $('simple-network-setup').hidden = value.configured;
+    $('simple-network-cancel').hidden = !value.canCancel;
+    if (value.error && mode === 'simple') feedback(value.error, true);
+  }
+  window.addEventListener('vpn-state', event => renderNetwork(event.detail));
+  $('simple-network-toggle').onchange = async () => {
+    if (!networkState || networkState.busy) return;
+    $('simple-network-toggle').disabled = true;
+    feedback('');
+    await window.managerVpn?.toggle();
+  };
+  $('simple-network-setup').onclick = () => $('vpn-import').click();
+  $('simple-network-cancel').onclick = () => $('vpn-cancel-connect').click();
   window.addEventListener('manager-state', render);
   window.addEventListener('focus', () => checkInstallation(true));
   setInterval(() => { if (installation && ['downloading', 'verifying', 'launching', 'awaiting'].includes(installation.phase)) checkInstallation(true); }, 3500);

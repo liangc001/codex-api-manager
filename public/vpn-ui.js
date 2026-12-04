@@ -47,6 +47,10 @@
     if (indicator.textContent !== phase) indicator.textContent = phase;
     feedback();
     message('vpn-notice', notice || status.notice || '');
+    window.dispatchEvent(new CustomEvent('vpn-state', { detail: { configured, connected,
+      busy: busy || !!pending && pending.op !== 'overview', unavailable: statusUnavailable,
+      canCancel: ['connect', 'open-codex'].includes(status.operation) || ['connecting', 'switching', 'recovering'].includes(status.phase),
+      error: actionError || (statusUnavailable ? '无法读取 VPN 状态，请到完整版重试。' : status.error || '') } }));
     if (!configured) return;
 
     const preferred = status.requestedRegion || status.preferredRegion || 'auto';
@@ -169,6 +173,7 @@
         $('vpn-status').textContent = '状态未同步';
         workspace.dataset.tone = 'warning';
         feedback();
+        window.dispatchEvent(new CustomEvent('vpn-state', { detail: { configured: false, connected: false, busy: false, unavailable: true, error: '无法读取 VPN 状态，请到完整版重试。' } }));
       }
     } finally { pending = null; finish(); }
   }
@@ -197,6 +202,7 @@
     if (!region.hidden && (document.activeElement === trigger || document.activeElement === document.body)) region.focus();
   };
   const choices = () => ({ region: region.value, mode: selectedMode() });
+  window.managerVpn = { toggle: () => request(state?.connected || state?.proxyPort ? 'disconnect' : 'connect', choices()) };
   $('vpn-connect').onclick = () => request('connect', choices());
   $('vpn-codex').onclick = () => request('open-codex', choices());
   for (const [id, op] of Object.entries({ import: 'import', disconnect: 'disconnect', 'cancel-connect': 'cancel-connect',

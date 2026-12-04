@@ -35,13 +35,14 @@
     </nav>
     <section id="simple-workspace" class="simple-workspace" aria-label="快速切换">
       <div class="simple-main" hidden>
-        <div class="simple-heading"><h2>选择 API</h2><span id="simple-connection" class="simple-connection">未配置</span></div>
+        <div class="simple-heading"><select id="simple-client" aria-label="选择客户端"><option value="codex">Codex</option><option value="claude">Claude Code</option></select><button id="simple-add" type="button" class="plain" aria-label="添加 API"><i data-lucide="plus"></i><span>添加 API</span></button></div>
         <label for="simple-api">使用哪个 API</label>
-        <div class="simple-select-row"><select id="simple-api" aria-label="选择 API"></select><button id="simple-add" type="button" title="添加 API" aria-label="添加 API"><i data-lucide="plus"></i><span>添加</span></button></div>
+        <div class="simple-select-row"><select id="simple-api" aria-label="选择 API"></select><button id="simple-start" type="button" class="primary"><span>启动</span></button></div>
+        <span id="simple-connection" class="simple-connection" hidden>未配置</span>
         <p id="simple-api-meta" class="simple-api-meta"></p>
-        <button id="simple-start" type="button" class="primary"><i data-lucide="arrow-right"></i><span>切换并重启 Codex</span></button>
         <p id="simple-feedback" role="status" hidden></p>
       </div>
+      <div id="simple-network" class="simple-network" hidden><span>VPN</span><span id="simple-network-status" role="status">读取中…</span><button id="simple-network-setup" type="button" class="plain" hidden>配置</button><button id="simple-network-cancel" type="button" class="plain" hidden>取消</button><label class="simple-network-switch"><input id="simple-network-toggle" type="checkbox" role="switch" aria-label="VPN 连接"><span aria-hidden="true"></span></label></div>
       <div id="codex-setup" class="codex-setup" hidden>
         <span class="codex-setup-icon"><i data-lucide="square-terminal"></i></span>
         <div class="codex-setup-copy"><strong>Codex</strong><span id="codex-install-status" role="status">正在检测安装…</span></div>

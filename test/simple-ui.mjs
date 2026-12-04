@@ -25,7 +25,19 @@ try {
     const req = process.mainModule.require, base = app.getAppPath();
     const restart = req(base + '/desktop/restart-codex.cjs');
     const { CodexInstaller } = req(base + '/desktop/codex-install.cjs');
-    app.simpleQA = { installed: false, installs: 0, restarts: 0, response: 1, fail: false };
+    const { VpnClient } = req(base + '/desktop/vpn-client.cjs');
+    app.simpleQA = { installed: false, installs: 0, restarts: 0, response: 1, fail: false, vpn: false, vpnActions: [] };
+    VpnClient.prototype.call = async function (op) {
+      app.simpleQA.vpnActions.push(op);
+      if (op === 'shutdown') { this.child = null; return null; }
+      this.child = {};
+      if (op === 'connect') app.simpleQA.vpn = true;
+      if (op === 'disconnect') app.simpleQA.vpn = false;
+      return { version: 1, imported: true, connected: app.simpleQA.vpn, phase: app.simpleQA.vpn ? 'connected' : 'disconnected',
+        busy: false, mode: 'app', preferredMode: 'app', requestedRegion: 'US', preferredRegion: 'US',
+        proxyPort: app.simpleQA.vpn ? 44999 : null, regions: [{ code: 'auto', label: '自动选择' }, { code: 'US', label: '美国' }] };
+    };
+    VpnClient.prototype.proxyUrl = async () => null;
     CodexInstaller.prototype.check = async function () {
       this.state = { installed: app.simpleQA.installed, phase: app.simpleQA.installed ? 'ready' : 'missing',
         message: app.simpleQA.installed ? '已安装' : '尚未安装 Codex', version: app.simpleQA.installed ? 'fixture-version' : '' };
@@ -49,6 +61,8 @@ try {
   await page.locator('#interface-toggle').click();
   await page.waitForFunction(() => document.body.dataset.interface === 'simple');
   assert.equal(await page.locator('.list-section').isVisible(), false);
+  assert.equal(await page.locator('#vpn-workspace').isVisible(), false);
+  assert.equal(await page.locator('#quick-links-list').isVisible(), false);
   assert.equal(await page.locator('#simple-start').isDisabled(), true);
   await page.locator('#simple-add').click();
   const form = page.locator('#profile-form');
@@ -62,6 +76,16 @@ try {
   await page.locator('#detect-codex').click();
   await page.waitForFunction(() => !document.querySelector('#simple-start').disabled);
   assert.equal(await page.locator('#install-codex').isVisible(), false);
+  assert.equal(await page.locator('#codex-setup').isVisible(), false);
+  await page.evaluate(() => window.codexManager.request('vpn-status'));
+  await page.waitForFunction(() => !document.querySelector('#simple-network-toggle').disabled);
+  await page.locator('#simple-network-toggle').check();
+  await page.locator('#simple-network-status').filter({ hasText: '已连接' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('#simple-network-toggle').disabled);
+  await page.locator('#simple-network-toggle').uncheck();
+  await page.locator('#simple-network-status').filter({ hasText: '未连接' }).waitFor();
+  assert.ok((await app.evaluate(({ app }) => app.simpleQA.vpnActions)).includes('connect'));
+  assert.ok((await app.evaluate(({ app }) => app.simpleQA.vpnActions)).includes('disconnect'));
   await page.locator('#simple-start').click();
   await page.getByText('已切换，Codex 已重新打开', { exact: true }).waitFor();
   assert.equal(await app.evaluate(({ app }) => app.simpleQA.restarts), 1);
@@ -87,10 +111,10 @@ try {
     assert.ok(await page.locator('#simple-workspace').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     await page.screenshot({ path: `test-output/simple-${width}-${theme}.png`, fullPage: true });
   }
-  await page.locator('#client-claude').click();
+  await page.locator('#simple-client').selectOption('claude');
   assert.equal(await page.locator('#codex-setup').isVisible(), false);
-  assert.ok((await page.locator('#simple-start').textContent()).includes('Claude Code'));
-  await page.locator('#client-codex').click();
+  assert.ok((await page.locator('#simple-start').getAttribute('title')).includes('Claude Code'));
+  await page.locator('#simple-client').selectOption('codex');
   const before = await fs.readFile(path.join(root, 'data/profiles.json'), 'utf8');
   await page.locator('#interface-toggle').click();
   await page.waitForFunction(() => document.body.dataset.interface === 'full');
