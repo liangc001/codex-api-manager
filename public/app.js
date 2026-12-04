@@ -644,6 +644,8 @@ function renderSettings() {
     const option = el('option', '', '彩虹 · 隐藏款'); option.value = 'rainbow'; $('theme-select').append(option);
   }
   $('theme-select').value = s.theme || 'light';
+  $('startup-interface-row').hidden = !window.codexManager;
+  $('startup-interface').value = s.startupInterfaceMode || 'remember';
   $('retention-days').value = s.retentionDays;
   $('retention-days').disabled = !s.logging;
   $('log-path').textContent = s.logDir;
@@ -732,7 +734,7 @@ $('settings-form').onsubmit = async e => {
   e.preventDefault(); if (busy || $('save-settings').hidden) return;
   busy = true; $('settings-form').setAttribute('aria-busy', 'true');
   try {
-    await api('settings', { dataDir: $('data-path').value, logging: $('logging-enabled').checked, retentionDays: Number($('retention-days').value), autoUpdates: $('auto-updates').checked, theme: $('theme-select').value });
+    await api('settings', { dataDir: $('data-path').value, logging: $('logging-enabled').checked, retentionDays: Number($('retention-days').value), autoUpdates: $('auto-updates').checked, theme: $('theme-select').value, startupInterfaceMode: $('startup-interface').value });
     await load(); renderSettings();
     window.managerTheme.apply(state.settings.theme, true);
     settingsNotice('已保存');

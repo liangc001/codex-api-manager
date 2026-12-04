@@ -73,6 +73,8 @@
 
 点击顶部 **简洁版**，首页只留 API 选择、**启动**和 VPN 开关，常用网站收为单个入口。Codex 未安装时才显示 **一键安装**，完整版可随时切回。参见[简洁版与安装说明](docs/simple-interface.md)。
 
+简洁版采用紧凑小窗口，填写 API 时自动放大，关闭弹窗后恢复。**设置 → 外观与更新 → 启动界面**可选择记住上次、默认简洁版或默认完整版。
+
 **① 下载并启动**
 
 [下载 Windows 便携版](https://github.com/liangc001/codex-api-manager/releases/latest/download/Codex-API-Manager.exe)，放到有写入权限的文件夹，双击启动。下载文件沿用 `Codex-API-Manager.exe`，以兼容旧版更新。首次启动输入维护者提供的密码，自动准备随包加密的 VPN，此电脑后续自动登录；更新仍在应用内完成。

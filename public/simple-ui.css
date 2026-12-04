@@ -9,44 +9,64 @@
 #codex-install-status { color: var(--muted); overflow-wrap: anywhere; }
 .codex-setup button { min-height: 30px; padding: 5px 8px; font-size: var(--font-caption, 12px); }
 .codex-setup button .lucide { width: 13px; height: 13px; }
-.simple-main { padding: 24px; }
-.simple-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
-.simple-heading > select { width: auto; max-width: 180px; height: 30px; padding: 3px 24px 3px 0; border: 0; box-shadow: none; background-color: transparent; color: var(--ink); font-size: 15px; font-weight: 600; margin: 0; }
-#simple-add { font-size: 12px; min-height: 28px; padding: 3px 0 3px 8px; color: var(--muted); }
+.simple-main { padding: 18px 20px 20px; }
+.simple-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 12px; }
+.simple-heading > select { width: auto; max-width: 180px; height: 30px; padding: 3px 24px 3px 0; border: 0; border-radius: 4px; box-shadow: none; background-color: transparent; color: var(--ink); font-size: 14px; font-weight: 600; margin: 0; cursor: pointer; }
+#simple-add { font-size: 12px; min-height: 28px; padding: 3px 6px; margin-right: -6px; color: var(--muted); border-radius: 5px; }
+#simple-add:not(:disabled):hover { color: var(--accent); border-color: transparent; background: color-mix(in srgb, var(--accent) 7%, transparent); }
 #simple-add .lucide { width: 13px; height: 13px; }
 .simple-eyebrow { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
 .simple-heading h2 { color: var(--ink); font-size: 25px; letter-spacing: -.8px; line-height: 1.4; margin: 0; }
 .simple-connection { flex: 0 1 auto; font-size: 12px; color: var(--accent); padding: 5px 9px; border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line)); border-radius: 99px; background: color-mix(in srgb, var(--accent) 6%, transparent); overflow: hidden; text-overflow: ellipsis; max-width: 230px; white-space: nowrap; }
 .simple-main > label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.simple-select-row { display: flex; gap: 8px; }
-.simple-select-row select { flex: 1; min-width: 0; font-size: 16px; height: 48px; background: var(--surface-input, #f9fbfa); margin: 0; padding-inline: 12px; }
-.simple-select-row button { height: 48px; min-width: 84px; padding: 0 18px; justify-content: center; }
+.simple-select-row { display: flex; gap: 10px; }
+.simple-select-row select { flex: 1; min-width: 0; font-size: 14px; height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-input, #f7f9f8); margin: 0; padding-inline: 12px; text-overflow: ellipsis; cursor: pointer; }
+.simple-select-row select:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.simple-select-row button { height: 44px; min-width: 80px; padding: 0 20px; justify-content: center; border-radius: 8px; }
 .simple-api-meta { font-size: 12px; color: var(--muted); margin: 10px 0 22px; overflow-wrap: anywhere; min-height: 18px; }
-#simple-start { min-height: 48px; font-size: 14px; }
-#simple-feedback { color: var(--muted); margin: 14px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+#simple-start { min-height: 44px; font-size: 14px; font-weight: 600; box-shadow: 0 2px 5px #174b2f18; }
+#simple-start:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+#simple-feedback { color: var(--muted); margin: 12px 0 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 #simple-feedback.is-error { color: var(--red); }
-body[data-interface="simple"] main { max-width: 660px; padding-top: 34px; }
-body[data-interface="simple"] header { margin-bottom: 32px; }
-body[data-interface="simple"] h1 { font-size: 18px; }
-body[data-interface="simple"] .brand-icon { width: 30px; height: 30px; }
+body[data-interface="simple"] main { max-width: 560px; padding: 20px 22px 16px; }
+body[data-interface="simple"] header { margin: 0 0 18px; padding: 0; border: 0; flex-wrap: nowrap; gap: 12px; }
+body[data-interface="simple"] .brand { gap: 9px; min-width: 0; }
+body[data-interface="simple"] h1 { font-size: 16px; font-weight: 600; letter-spacing: -.4px; white-space: nowrap; }
+body[data-interface="simple"] .brand-icon { width: 30px; height: 30px; border-radius: 8px; }
+body[data-interface="simple"] .brand-icon .lucide { width: 19px; height: 19px; }
+body[data-interface="simple"] #interface-toggle { min-height: 28px; padding: 3px 9px; border-radius: 6px; font-size: 12px; }
 body[data-interface="simple"] #interface-toggle .lucide { display: none; }
 body[data-interface="simple"] :is(.current, #auto-repair-overview, .monitor-section, .list-section, #help, #add, #restart-codex, #hide-to-tray, #client-switcher, #vpn-workspace, #simple-api-meta, #simple-connection, #settings, .quick-links-label, #quick-links-list) { display: none !important; }
-body[data-interface="simple"] .simple-workspace { border: 1px solid var(--line); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; margin-bottom: 10px; box-shadow: none; }
-body[data-interface="simple"] .codex-setup { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 24px; background: transparent; }
+body[data-interface="simple"] .simple-workspace { border: 1px solid var(--line); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; margin-bottom: 8px; box-shadow: 0 1px 2px #102a1c05, 0 5px 18px #102a1c05; }
+body[data-interface="simple"] .codex-setup { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 20px; background: transparent; }
 body[data-interface="simple"] .quick-links { margin: 0; justify-content: flex-end; }
 body[data-interface="simple"] .quick-links .links-entry { color: var(--muted); font-size: 12px; }
-.simple-network { display: flex; align-items: center; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
+.simple-network { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 12px 20px; border-top: 1px solid var(--line); font-size: 13px; background: color-mix(in srgb, var(--bg) 45%, var(--surface, #fff)); }
+.simple-network-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
+.simple-network-label .lucide { width: 15px; height: 15px; color: var(--muted); }
 .simple-network[hidden], .simple-network [hidden] { display: none !important; }
 #simple-network-status { color: var(--muted); font-size: 12px; flex: 1; }
-.simple-network[data-connected="true"] #simple-network-status { color: var(--accent); }
+.simple-network[data-connected="true"] #simple-network-status, .simple-network[data-connected="true"] .simple-network-label .lucide { color: var(--accent); }
 .simple-network > button { min-height: 26px; padding: 3px 0; font-size: 12px; }
 .simple-network-switch { display: inline-flex; align-items: center; margin: 0; position: relative; cursor: pointer; }
 .simple-network-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .simple-network-switch > span { width: 36px; height: 21px; background: color-mix(in srgb, var(--muted) 22%, var(--surface, #fff)); border-radius: 99px; border: 1px solid var(--line); pointer-events: none; }
-.simple-network-switch > span::before { content: ''; display: block; height: 15px; width: 15px; margin: 2px; background: var(--surface, #fff); border-radius: 50%; box-shadow: 0 1px 3px #0002; transition: transform .15s; }
+.simple-network-switch > span::before { content: ''; display: block; height: 15px; width: 15px; margin: 2px; background: #fff; border-radius: 50%; box-shadow: 0 1px 3px #0002; transition: transform .15s; }
 .simple-network-switch input:checked + span { background: var(--accent); border-color: var(--accent); }
 .simple-network-switch input:checked + span::before { transform: translateX(15px); background: #fff; }
 .simple-network-switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
 .simple-network-switch input:disabled + span { opacity: .5; }
-@media (max-width: 650px) { .simple-main { padding: 20px; } .simple-heading { gap: 12px; } body[data-interface="simple"] .codex-setup, .simple-network { padding-inline: 20px; } #interface-toggle { padding-inline: 8px; } }
+/* Keep reminders below the primary action in the compact window. */
+body[data-interface="simple"] :is(#restart-reminder, #update-banner)[popover] { width: calc(100vw - 44px); max-width: 480px; right: 22px; bottom: 16px; padding: 12px 14px; border-radius: 10px; display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-heading { display: contents; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-heading > span { display: none; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-heading > button { grid-column: 2; grid-row: 1; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) > strong { grid-column: 1; grid-row: 1; align-self: center; font-size: 14px; line-height: 1.4; letter-spacing: 0; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) > p { font-size: 12px; margin: 0; grid-column: 1 / -1; }
+body[data-interface="simple"] #restart-reminder > p { display: none; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-actions { grid-column: 1 / -1; margin: 0; }
+body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-actions button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
+body[data-interface="simple"].update-floating-open #restart-reminder[popover] { bottom: calc(var(--update-reminder-height) + 28px); }
+[data-palette="rainbow"] body[data-interface="simple"] .simple-workspace { border-color: transparent; background: linear-gradient(120deg, #222336, #1a2630) padding-box, var(--opal-edge) border-box; }
+@media (max-width: 460px) { body[data-interface="simple"] main { padding: 16px; } .simple-main { padding: 16px; } body[data-interface="simple"] .codex-setup, .simple-network { padding-inline: 16px; } }
 @media (prefers-reduced-motion: reduce) { .simple-network-switch > span::before { transition: none; } }

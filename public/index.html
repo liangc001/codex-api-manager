@@ -42,7 +42,7 @@
         <p id="simple-api-meta" class="simple-api-meta"></p>
         <p id="simple-feedback" role="status" hidden></p>
       </div>
-      <div id="simple-network" class="simple-network" hidden><span>VPN</span><span id="simple-network-status" role="status">读取中…</span><button id="simple-network-setup" type="button" class="plain" hidden>配置</button><button id="simple-network-cancel" type="button" class="plain" hidden>取消</button><label class="simple-network-switch"><input id="simple-network-toggle" type="checkbox" role="switch" aria-label="VPN 连接"><span aria-hidden="true"></span></label></div>
+      <div id="simple-network" class="simple-network" hidden><span class="simple-network-label"><i data-lucide="network"></i>VPN</span><span id="simple-network-status" role="status">读取中…</span><button id="simple-network-setup" type="button" class="plain" hidden>配置</button><button id="simple-network-cancel" type="button" class="plain" hidden>取消</button><label class="simple-network-switch"><input id="simple-network-toggle" type="checkbox" role="switch" aria-label="VPN 连接"><span aria-hidden="true"></span></label></div>
       <div id="codex-setup" class="codex-setup" hidden>
         <span class="codex-setup-icon"><i data-lucide="square-terminal"></i></span>
         <div class="codex-setup-copy"><strong>Codex</strong><span id="codex-install-status" role="status">正在检测安装…</span></div>
@@ -210,6 +210,7 @@
           <section id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general">
             <h3>外观</h3>
       <label class="setting-row">主题<select id="theme-select"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
+      <label class="setting-row" id="startup-interface-row">启动界面<select id="startup-interface"><option value="remember">记住上次</option><option value="simple">简洁版</option><option value="full">完整版</option></select></label>
       <details class="theme-unlock"><summary>隐藏主题</summary><div class="theme-unlock-controls"><input id="theme-password" type="password" autocomplete="off" placeholder="输入解锁口令" aria-label="隐藏主题口令"><button id="unlock-theme" type="button">解锁</button></div><p id="theme-unlock-status" role="status"></p></details>
       <h3 class="settings-section-title">软件更新</h3>
       <div class="update-control"><div><strong id="update-version">软件更新</strong><p id="update-status-text" role="status">检查 GitHub 发布版本</p></div><button id="check-update" type="button">检查更新</button></div>

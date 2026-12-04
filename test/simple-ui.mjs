@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { managerWindow } from './desktop-unlock.mjs';
 
+const assertSize = (actual, expected) => assert.ok(actual.every((size, i) => Math.abs(size - expected[i]) <= 2), `Unexpected window size: ${actual}`);
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'switchboard-simple-'));
 const env = { ...process.env, CODEX_HOME: path.join(root, 'codex'), CLAUDE_CONFIG_DIR: path.join(root, 'claude'),
   CODEX_MANAGER_TEST_DATA: path.join(root, 'data'), PORTABLE_EXECUTABLE_DIR: root, API_SWITCHBOARD_VPN_FIXTURE: '1' };
@@ -18,6 +19,7 @@ async function start() {
 }
 try {
   const page = await start(), errors = [];
+  const initialFullSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => /\/index\.html$/.test(w.webContents.getURL())).getSize());
   page.on('pageerror', error => errors.push(error.message));
   await page.waitForFunction(() => document.querySelector('#count').textContent === '0');
   await page.waitForFunction(() => !document.querySelector('#detect-codex').disabled && !document.querySelector('#codex-install-status').textContent.includes('检测'));
@@ -60,17 +62,23 @@ try {
   assert.equal(await app.evaluate(({ app }) => app.simpleQA.installs), 1);
   await page.locator('#interface-toggle').click();
   await page.waitForFunction(() => document.body.dataset.interface === 'simple');
+  const windowSize = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => /\/index\.html$/.test(w.webContents.getURL())).getSize());
+  assertSize(await windowSize(), [520, 380]);
   assert.equal(await page.locator('.list-section').isVisible(), false);
   assert.equal(await page.locator('#vpn-workspace').isVisible(), false);
   assert.equal(await page.locator('#quick-links-list').isVisible(), false);
   assert.equal(await page.locator('#simple-start').isDisabled(), true);
   await page.locator('#simple-add').click();
+  await page.waitForFunction(() => innerWidth >= 700);
+  assertSize(await windowSize(), [740, 740]);
   const form = page.locator('#profile-form');
   await form.locator('[name=name]').fill('My API');
   await form.locator('[name=url]').fill('https://api.example.invalid/v1');
   await form.locator('[name=key]').fill('synthetic-key-simple');
   await form.locator('[type=submit]').click();
   await page.waitForFunction(() => document.querySelector('#simple-api option').textContent === 'My API');
+  await page.waitForFunction(() => innerWidth < 600);
+  assertSize(await windowSize(), [520, 380]);
   assert.equal(await page.locator('#simple-start').isDisabled(), true);
   await app.evaluate(({ app }) => { app.simpleQA.installed = true; });
   await page.locator('#detect-codex').click();
@@ -103,6 +111,18 @@ try {
   await page.getByText('已切换，Codex 已重新打开', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('#simple-start').disabled);
   await fs.mkdir('test-output', { recursive: true });
+  for (const theme of ['light', 'dark', 'rainbow']) {
+    await page.evaluate(theme => window.managerTheme.apply(theme), theme);
+    await page.waitForTimeout(150);
+    assert.ok(await page.locator('#open-links').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1));
+    await page.screenshot({ path: `test-output/simple-compact-${theme}.png` });
+  }
+  await page.locator('#open-links').click();
+  await page.waitForFunction(() => innerWidth >= 700);
+  await page.locator('#close-links').click();
+  await page.waitForFunction(() => innerWidth < 600);
+  assertSize(await windowSize(), [520, 380]);
   for (const [width, theme] of [[1440, 'light'], [768, 'light'], [390, 'light'], [1080, 'dark'], [1080, 'rainbow']]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(theme => window.managerTheme.apply(theme), theme);
@@ -118,6 +138,9 @@ try {
   const before = await fs.readFile(path.join(root, 'data/profiles.json'), 'utf8');
   await page.locator('#interface-toggle').click();
   await page.waitForFunction(() => document.body.dataset.interface === 'full');
+  const restoredFull = await windowSize();
+  // Windows rounds restored outer bounds at fractional desktop DPI.
+  assert.ok(restoredFull.every((size, index) => Math.abs(size - initialFullSize[index]) <= 2));
   assert.equal(await page.locator('.list-section').isVisible(), true);
   assert.equal(await page.locator('.profile').count(), 1);
   assert.equal(await fs.readFile(path.join(root, 'data/profiles.json'), 'utf8'), before);
@@ -127,8 +150,34 @@ try {
   await app.close(); app = null;
   const reopened = await start();
   await reopened.waitForFunction(() => document.body.dataset.interface === 'simple');
+  assertSize(await windowSize(), [520, 380]);
   assert.equal(await reopened.locator('#simple-api option').textContent(), 'My API');
-  console.log('Simple interface passed: actual save/switch, mocked install/restart, cancel/retry, full-mode return, unchanged profiles, persistence, client tabs, themes and responsive layouts.');
+  async function setStartup(page, value) {
+    if (await page.evaluate(() => document.body.dataset.interface === 'simple')) {
+      await page.locator('#interface-toggle').click();
+      await page.waitForFunction(() => document.body.dataset.interface === 'full');
+    }
+    await page.locator('#settings').click();
+    await page.locator('#startup-interface').selectOption(value);
+    await page.locator('#save-settings').click();
+    await page.locator('#settings-notice').filter({ hasText: '已保存' }).waitFor();
+    await page.locator('#close-settings').click();
+  }
+  await setStartup(reopened, 'simple');
+  // Last used mode is full; explicit simple must still win on restart.
+  await app.close(); app = null;
+  const fixedSimple = await start();
+  await fixedSimple.waitForFunction(() => document.body.dataset.interface === 'simple');
+  assertSize(await windowSize(), [520, 380]);
+  await setStartup(fixedSimple, 'full');
+  await fixedSimple.locator('#interface-toggle').click();
+  await fixedSimple.waitForFunction(() => document.body.dataset.interface === 'simple');
+  await app.close(); app = null;
+  const fixedFull = await start();
+  await fixedFull.waitForFunction(() => document.body.dataset.interface === 'full');
+  const fullSize = await windowSize(); assert.ok(fullSize[0] >= 1038 && fullSize[1] >= 818);
+  assert.equal(await fixedFull.locator('.profile').count(), 1);
+  console.log('Simple interface passed: compact native size, dialog resize/restore, save/switch, mocked install/restart/VPN, cancel/retry, unchanged profiles, remember/fixed startup modes, themes and responsive layouts.');
 } finally {
   await app?.close();
   await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });

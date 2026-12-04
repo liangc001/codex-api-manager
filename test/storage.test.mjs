@@ -97,13 +97,17 @@ test('automatic repair preferences survive unrelated changes and portable reloca
 test('simple interface selection survives unrelated settings, restart and portable migration', async t => {
   const { storage, manager, monitor, temp } = await fixture(t);
   assert.equal(storage.settings.interfaceMode, 'full');
-  await storage.update({ ...storage.settings, interfaceMode: 'simple' }, manager, monitor);
+  assert.equal(storage.settings.startupInterfaceMode, 'remember');
+  await storage.update({ ...storage.settings, interfaceMode: 'simple', startupInterfaceMode: 'full' }, manager, monitor);
   await storage.update({ dataDir: manager.dataDir, logging: false, retentionDays: 7 }, manager, monitor);
   assert.equal(storage.settings.interfaceMode, 'simple');
+  assert.equal(storage.settings.startupInterfaceMode, 'full');
   const portable = new StorageSettings(path.join(temp, 'mode-portable'), { portable: true }); await portable.init();
-  await portable.persist({ ...portable.settings, interfaceMode: 'simple' });
+  await portable.persist({ ...portable.settings, interfaceMode: 'simple', startupInterfaceMode: 'full' });
   const target = path.join(temp, 'mode-relocated'); await fs.cp(portable.root, target, { recursive: true });
   const reopened = new StorageSettings(target, { portable: true }); await reopened.init();
   assert.equal(reopened.settings.interfaceMode, 'simple');
+  assert.equal(reopened.settings.startupInterfaceMode, 'full');
   await assert.rejects(storage.update({ ...storage.settings, interfaceMode: 'invalid' }, manager, monitor), /界面模式/);
+  await assert.rejects(storage.update({ ...storage.settings, startupInterfaceMode: 'invalid' }, manager, monitor), /启动界面/);
 });

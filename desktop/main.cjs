@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, ipcMain, dialog, safeStorage, session, shell, Tray, Menu } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, dialog, safeStorage, session, shell, Tray, Menu, screen } = require('electron');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
@@ -6,11 +6,13 @@ const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { pathToFileURL } = require('node:url');
 const codexRestarter = require('./restart-codex.cjs');
+const { WindowLayout, initialWindowOptions, startupMode } = require('./window-layout.cjs');
 const { VpnClient, createVpnNetwork, childProxyEnvironment } = require('./vpn-client.cjs');
 const displayName = 'API 切换台';
 app.setName(displayName);
 
 let window;
+let windowLayout;
 let accessWindow;
 let accessMemory;
 const requiresAccess = app.isPackaged || process.env.API_SWITCHBOARD_REQUIRE_ACCESS === '1';
@@ -155,6 +157,7 @@ else {
     const { StorageSettings } = await import('../storage.mjs');
     storage = new StorageSettings(dataRoot, { portable: true });
     await storage.init();
+    storage.settings.interfaceMode = startupMode(storage.settings);
     const { portableCodec } = await import('../portable.mjs');
     manager = new Manager({ ...overrides, dataDir: storage.settings.dataDir, codec: await portableCodec(dataRoot) });
     manager.storage = storage;
@@ -254,7 +257,12 @@ else {
         if (route === 'interface-mode') {
           if (!['simple', 'full'].includes(input.mode)) throw new Error('界面模式无效。');
           await manager.exclusive(() => storage.update({ ...storage.settings, interfaceMode: input.mode }, manager, controller.monitor));
+          windowLayout?.setMode(input.mode);
           return { mode: storage.settings.interfaceMode };
+        }
+        if (route === 'window-dialog') {
+          if (typeof input.open !== 'boolean') throw new Error('窗口状态无效。');
+          windowLayout?.setExpanded(input.open); return { ok: true };
         }
         if (route === 'links') return { links: await links.list(), groups: LINK_GROUPS };
         if (route === 'links-save') return { links: await links.save(input) };
@@ -538,10 +546,11 @@ else {
     });
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    window = new BrowserWindow({ width: 1040, height: 820, minWidth: 560, minHeight: 600,
+    window = new BrowserWindow({ ...initialWindowOptions(storage.settings.interfaceMode, screen),
       title: displayName, icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#f4f6f5', show: false, autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
     });
+    windowLayout = new WindowLayout(window, screen, storage.settings.interfaceMode);
     window.removeMenu();
     tray = new Tray(path.join(__dirname, '..', 'assets', 'icon.ico'));
     tray.on('double-click', showWindow);

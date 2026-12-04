@@ -134,6 +134,10 @@
   $('simple-network-setup').onclick = () => $('vpn-import').click();
   $('simple-network-cancel').onclick = () => $('vpn-cancel-connect').click();
   window.addEventListener('manager-state', render);
+  const dialogs = new MutationObserver(() => {
+    api('window-dialog', { open: !!document.querySelector('dialog[open]') }).catch(() => {});
+  });
+  for (const dialog of document.querySelectorAll('dialog')) dialogs.observe(dialog, { attributes: true, attributeFilter: ['open'] });
   window.addEventListener('focus', () => checkInstallation(true));
   setInterval(() => { if (installation && ['downloading', 'verifying', 'launching', 'awaiting'].includes(installation.phase)) checkInstallation(true); }, 3500);
   render(); checkInstallation();
