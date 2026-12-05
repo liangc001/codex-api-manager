@@ -182,6 +182,8 @@ try {
     await page.locator('#vpn-auto-recover').uncheck();
     await page.locator('#vpn-auto-connect').check();
     await page.waitForFunction(async () => (await window.codexManager.request('vpn-overview', {})).result.autoConnect);
+    await page.locator('#settings-tab-general').click();
+    await page.waitForFunction(() => !document.querySelector('#vpn-startup').disabled);
     await page.locator('#vpn-startup').check();
     await page.waitForFunction(async () => (await window.codexManager.request('vpn-overview', {})).result.startWithWindows);
     await page.locator('#cancel-settings').click();

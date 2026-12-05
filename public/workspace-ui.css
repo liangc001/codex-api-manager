@@ -410,6 +410,11 @@ dialog#settings-dialog { width: min(740px, calc(100% - 32px)); padding: 0; overf
 .settings-content label { font-size: 12px; }
 .settings-content .setting-row { flex-direction: row; justify-content: space-between; align-items: center; gap: 20px; }
 .settings-content .setting-row select { width: 160px; }
+.startup-control { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 16px; }
+.startup-control .monitor-toggle { margin: 0; }
+#startup-status { color: var(--muted); font-size: var(--font-caption, 12px); }
+#startup-status.is-error { color: var(--red); }
+#startup-retry { font-size: var(--font-caption, 12px); min-height: 28px; padding: 3px 6px; }
 .settings-content .update-control { margin: 0 0 18px; }
 .settings-content .log-controls { margin: 0 0 18px; }
 .settings-content .diagnostic-control { border: 0; padding: 0; margin: 0; align-items: flex-start; }

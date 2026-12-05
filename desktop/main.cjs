@@ -7,6 +7,7 @@ const { promisify } = require('node:util');
 const { pathToFileURL } = require('node:url');
 const codexRestarter = require('./restart-codex.cjs');
 const { WindowLayout, initialWindowOptions, startupMode } = require('./window-layout.cjs');
+const { createStartup } = require('./startup.cjs');
 const { VpnClient, createVpnNetwork, childProxyEnvironment } = require('./vpn-client.cjs');
 const displayName = 'API 切换台';
 app.setName(displayName);
@@ -167,13 +168,11 @@ else {
     const vpnFixture = !app.isPackaged && process.env.API_SWITCHBOARD_VPN_FIXTURE;
     const vpnData = path.join(vpnHome, 'data');
     const loginPath = app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE;
-    const loginOptions = loginPath ? { name: 'ApiSwitchboardVpn', path: loginPath, args: [] } : null;
     let fixtureStartWithWindows = false, vpnStopped = false;
-    function vpnStartupEnabled() {
-      if (vpnFixture) return fixtureStartWithWindows;
-      try { return !!loginOptions && app.getLoginItemSettings(loginOptions).openAtLogin; }
-      catch { return false; }
-    }
+    const startup = vpnFixture ? {
+      state: () => ({ supported: true, enabled: fixtureStartWithWindows, registered: fixtureStartWithWindows, blocked: false }),
+      set(value) { if (typeof value !== 'boolean') throw new Error('无效的启动设置。'); fixtureStartWithWindows = value; return this.state(); },
+    } : createStartup({ app, executable: loginPath });
     function vpnPreferences() {
       try { return JSON.parse(fsSync.readFileSync(path.join(vpnData, 'preferences.json'), 'utf8')); }
       catch { return {}; }
@@ -193,7 +192,8 @@ else {
         vpnTrayState = result;
         renderTray(null, 'vpn');
       }
-      return { result: { ...result, startWithWindows: vpnStartupEnabled(), canSetStartup: !!(vpnFixture || loginOptions) } };
+      const login = startup.state();
+      return { result: { ...result, startWithWindows: login.enabled, canSetStartup: login.supported } };
     };
     vpn = new VpnClient({ home: vpnHome, executable: app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'Switchboard.Vpn.exe')
       : path.join(__dirname, '..', 'vpn', 'artifacts', vpnFixture ? 'fixture' : 'broker', 'Switchboard.Vpn.exe'),
@@ -278,12 +278,11 @@ else {
           return vpnResult(vpn.child ? await vpn.call('status') : vpnOverview(vpnStopped));
         }
         if (route === 'vpn-startup') {
-          if (typeof input.value !== 'boolean') throw new Error('无效的启动设置。');
-          if (vpnFixture) fixtureStartWithWindows = input.value;
-          else if (loginOptions) app.setLoginItemSettings({ ...loginOptions, openAtLogin: input.value });
-          else throw new Error('请从便携 EXE 启动后再设置。');
+          startup.set(input.value);
           return vpnResult(vpn.child ? await vpn.call('status') : vpnOverview(vpnStopped));
         }
+        if (route === 'startup-settings') return startup.state();
+        if (route === 'startup-set') return startup.set(input.value);
         if (['vpn-import', 'vpn-import-clash', 'vpn-import-v2ray'].includes(route)) {
           const clash = route === 'vpn-import-clash';
           const title = clash ? '选择 Clash 配置文件' : route === 'vpn-import-v2ray' ? '选择原 v2rayN 文件夹' : '选择可信的 VPN 便携目录（含 data 和 cores）';

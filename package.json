@@ -1,6 +1,6 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.60",
+  "version": "1.0.61",
   "private": true,
   "type": "module",
   "description": "Local Windows API switchboard for Codex and Claude Code",
@@ -40,6 +40,7 @@
       "desktop/restart-codex.cjs",
       "desktop/codex-install.cjs",
       "desktop/window-layout.cjs",
+      "desktop/startup.cjs",
       "desktop/monitor-transport.cjs",
       "desktop/vpn-client.cjs",
       "desktop/access-config.cjs",

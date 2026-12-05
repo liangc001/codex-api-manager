@@ -27,6 +27,7 @@ const files = new Map([
   ['/links-ui.js', ['public/links-ui.js', 'text/javascript; charset=utf-8']],
   ['/links-ui.css', ['public/links-ui.css', 'text/css; charset=utf-8']],
   ['/simple-ui.js', ['public/simple-ui.js', 'text/javascript; charset=utf-8']],
+  ['/startup-ui.js', ['public/startup-ui.js', 'text/javascript; charset=utf-8']],
   ['/simple-ui.css', ['public/simple-ui.css', 'text/css; charset=utf-8']],
   ['/lucide.js', ['node_modules/lucide/dist/umd/lucide.js', 'text/javascript; charset=utf-8']],
   // 新版界面（附加入口，不影响默认页面）：/v2

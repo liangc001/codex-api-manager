@@ -99,8 +99,6 @@
     $('vpn-ranking-status').textContent = status.rankingStatus || '尚未测速';
     $('vpn-auto-recover').checked = status.autoRecover !== false;
     $('vpn-auto-connect').checked = !!status.autoConnect;
-    $('vpn-startup').checked = !!status.startWithWindows;
-    $('vpn-startup').disabled = !status.canSetStartup;
     $('vpn-update-researchlab').disabled = !status.hasSubscription || busy || !!status.rankingBusy;
     $('vpn-import-v2ray').disabled = $('vpn-import-clash').disabled = connected || busy || !!status.rankingBusy || !!status.agyActive;
     $('vpn-shutdown').disabled = dormant;
@@ -147,7 +145,7 @@
   async function request(op, data) {
     const passive = op === 'overview';
     if (pending) {
-      if (passive || pending.op !== 'overview') return;
+      if (passive) return;
       await pending.done;
       return request(op, data);
     }
@@ -215,7 +213,6 @@
   for (const [id, key] of [['auto-connect', 'autoConnect'], ['auto-recover', 'autoRecover']]) {
     $('vpn-' + id).onchange = event => request('set-preference', { key, value: event.target.checked });
   }
-  $('vpn-startup').onchange = event => request('startup', { value: event.target.checked });
   window.codexManager.onTrayAction(({ action }) => {
     if (action === 'vpn') workspace.scrollIntoView({ block: 'nearest' });
     if (action === 'vpn-startup-failed') {
