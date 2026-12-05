@@ -77,6 +77,8 @@
 
 同页可开启 **开机启动**，保存后立即显示 Windows 中的真实启用状态。需要启动后连接 VPN 时，再开启 **设置 → VPN → 打开切换台时连接**。
 
+重启 Codex 或下载更新时，可以继续查询用量。更新下载支持 **取消下载**，也可调整 VPN 后重试；取消保留旧软件和已有配置。
+
 **① 下载并启动**
 
 [下载 Windows 便携版](https://github.com/liangc001/codex-api-manager/releases/latest/download/Codex-API-Manager.exe)，放到有写入权限的文件夹，双击启动。下载文件沿用 `Codex-API-Manager.exe`，以兼容旧版更新。首次启动输入维护者提供的密码，自动准备随包加密的 VPN，此电脑后续自动登录；更新仍在应用内完成。

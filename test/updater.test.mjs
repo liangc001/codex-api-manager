@@ -64,6 +64,64 @@ test('check errors are fixed messages and can be retried without leaking transpo
   const result = await updater.check(); assert.equal(result.phase, 'error'); assert.ok(!JSON.stringify(result).includes('fake-secret'));
   updater.fetcher = original; assert.equal((await updater.check()).phase, 'available');
 });
+
+test('cancel before response headers works even if transport ignores abort, and a late response cannot affect a retry', async t => {
+  const { updater, target, data } = await fixture(t);
+  await updater.check();
+  let respond, signal, reached;
+  const started = new Promise(resolve => { reached = resolve; });
+  updater.fetcher = (_url, options) => { signal = options.signal; reached(); return new Promise(resolve => { respond = resolve; }); };
+  const first = updater.prepare(); await started;
+  assert.equal((await updater.cancelDownload()).phase, 'available');
+  assert.equal(await first, null); assert.equal(signal.aborted, true);
+  assert.deepEqual(await fs.readdir(updater.root), []);
+  assert.equal(await fs.readFile(target, 'utf8'), 'original-executable');
+  assert.equal(await fs.readFile(path.join(data, 'profiles.json'), 'utf8'), 'private-fixture-do-not-touch');
+  updater.fetcher = async () => new Response(bytes);
+  const job = await updater.prepare();
+  let discarded = false;
+  respond(new Response(new ReadableStream({ cancel() { discarded = true; } })));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(discarded, true); assert.equal(updater.job, job); assert.equal(updater.state().phase, 'installing');
+  assert.equal((await updater.cancelDownload()).phase, 'installing', 'Committed installation cannot be canceled as a download');
+});
+
+test('cancel interrupts a stalled response stream, removes partial files, and is idempotent', async t => {
+  let canceled = 0;
+  const { updater, target } = await fixture(t, () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(bytes.subarray(0, 4)); }, cancel() { canceled++; },
+  })));
+  await updater.check(); const preparing = updater.prepare();
+  while (updater.state().progress === 0) await new Promise(resolve => setTimeout(resolve, 5));
+  const [a, b] = await Promise.all([updater.cancelDownload(), updater.cancelDownload()]);
+  assert.equal(await preparing, null); assert.equal(a.phase, 'available'); assert.equal(b.phase, 'available');
+  assert.equal(canceled, 1); assert.equal(updater.state().progress, 0); assert.equal(updater.job, undefined);
+  assert.deepEqual(await fs.readdir(updater.root), []); assert.equal(await fs.readFile(target, 'utf8'), 'original-executable');
+});
+
+test('no-progress timeout aborts both header and stream stalls and leaves a retryable old version', async t => {
+  const keepAlive = setInterval(() => {}, 1000); t.after(() => clearInterval(keepAlive));
+  for (const phase of ['headers', 'stream']) {
+    const { updater, target } = await fixture(t);
+    await updater.check(); updater.idleTimeoutMs = 25;
+    updater.fetcher = async () => phase === 'headers' ? new Promise(() => {}) : new Response(new ReadableStream({ start(c) { c.enqueue(bytes.subarray(0, 4)); } }));
+    await assert.rejects(updater.prepare(), /长时间无响应/);
+    assert.equal(updater.state().phase, 'error'); assert.deepEqual(await fs.readdir(updater.root), []);
+    assert.equal(await fs.readFile(target, 'utf8'), 'original-executable');
+    updater.fetcher = async () => new Response(bytes); await updater.prepare(); assert.equal(updater.state().phase, 'installing');
+  }
+});
+
+test('a transport with a hung stream cancellation cannot trap cancel-update', async t => {
+  const { updater } = await fixture(t, () => new Response(new ReadableStream({
+    start(c) { c.enqueue(bytes.subarray(0, 4)); }, cancel() { return new Promise(() => {}); },
+  })));
+  await updater.check(); const preparing = updater.prepare();
+  while (updater.state().progress === 0) await new Promise(resolve => setTimeout(resolve, 5));
+  const state = await updater.cancelDownload();
+  assert.equal(state.phase, 'available'); assert.equal(await preparing, null);
+  assert.deepEqual(await fs.readdir(updater.root), []);
+});
 test('Windows updater waits for readiness, replaces only the EXE and restores it on launch failure', { skip: process.platform !== 'win32' }, async t => {
   for (const mode of ['success', 'launch-failure', 'no-ready', 'tampered']) {
     const { updater, target, data } = await fixture(t); await updater.check(); const jobPath = await updater.prepare();

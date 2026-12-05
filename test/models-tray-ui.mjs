@@ -74,7 +74,7 @@ try {
   assert.equal(await page.locator('#restart-reminder').isVisible(), true);
   assert.equal(await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '切换 Codex API').submenu.items[0].submenu.items[1].checked), true);
   await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '重启 Codex').click());
-  await page.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#restart-reminder').hidden);
+  await page.waitForFunction(() => !restartPending && !document.body.classList.contains('busy') && document.querySelector('#restart-reminder').hidden);
   assert.equal(await app.evaluate(({ app }) => app.modelQA.restarts), 1);
   await app.evaluate(({ app, dialog, BrowserWindow }) => {
     dialog.showMessageBox = async (_window, options) => { app.closeQA = options; return { response: 2 }; };
@@ -106,11 +106,11 @@ try {
   assert.equal(await page.locator('[data-provider-count]').count(), 0);
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 2 }); });
   await page.locator('#monitor-toggle').click();
-  await page.waitForFunction(() => !document.body.classList.contains('busy'));
+  await page.waitForFunction(() => !restartPending && !document.body.classList.contains('busy'));
   assert.equal(await page.locator('#monitor-toggle').isChecked(), true);
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
   await page.locator('#monitor-toggle').click();
-  await page.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#notice').textContent.includes('重新加载直连'));
+  await page.waitForFunction(() => !restartPending && !document.body.classList.contains('busy') && document.querySelector('#notice').textContent.includes('重新加载直连'));
   assert.equal(await app.evaluate(({ app }) => app.modelQA.restarts), 2);
   assert.equal(await page.locator('#restart-reminder').isVisible(), false);
   await page.evaluate(() => window.codexManager.request('monitor', { enabled: true }));
@@ -121,7 +121,7 @@ try {
     service.restart = async () => { throw new Error('fake-private-restart-error'); };
   });
   await page.locator('#monitor-toggle').click();
-  await page.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#notice').textContent.includes('重启 Codex 失败'));
+  await page.waitForFunction(() => !restartPending && !document.body.classList.contains('busy') && document.querySelector('#notice').textContent.includes('重启 Codex 失败'));
   assert.equal(await page.locator('#monitor-toggle').isChecked(), false);
   assert.equal(await page.locator('#restart-reminder').isVisible(), true);
   assert.ok(!(await page.locator('#notice').textContent()).includes('fake-private'));

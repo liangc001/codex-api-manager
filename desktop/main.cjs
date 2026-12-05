@@ -29,6 +29,7 @@ let autoSessionRepair;
 let finishingQuit = false;
 let quitRequested = false;
 let restartingCodex = false;
+let restartTask;
 let updater;
 let updateRequested = false;
 let tray;
@@ -248,9 +249,10 @@ else {
         }
         if (route === 'metrics') return targetMonitor.summary();
         if (route === 'update-status') return updater.state();
+        if (route === 'cancel-update') return await updater.cancelDownload();
         if (quitRequested) throw new Error('程序正在等待请求完成并退出。');
         if (route === 'check-update') return await updater.check();
-        if (['downloading', 'installing'].includes(updater.status.phase)) throw new Error('软件正在更新，请稍候。');
+        if (updater.status.phase === 'installing') throw new Error('软件正在安装更新，请稍候。');
         if (route === 'codex-installation') return await codexInstaller.check(input.refresh === true);
         if (route === 'install-codex') return await codexInstaller.start();
         if (route === 'codex-official-page') { await shell.openExternal(OFFICIAL_PAGE); return { ok: true }; }
@@ -313,7 +315,7 @@ else {
           return vpnResult(vpnStopped ? vpnOverview(true) : result);
         }
         if (route === 'install-update') {
-          await updater.prepare();
+          if (!await updater.prepare()) return { canceled: true };
           updateRequested = true;
           setTimeout(() => app.quit(), 250);
           return { ok: true };
@@ -456,17 +458,18 @@ else {
               detail: target.running ? '将关闭所有窗口并中断请求。' : '',
               buttons: ['取消', target.running ? '重启' : '打开'], defaultId: 0, cancelId: 0 });
             if (confirmation.response !== 1) return { canceled: true };
-            const result = await manager.exclusive(async () => {
-              // Re-read after confirmation: never reopen without a required VPN proxy.
-              const proxy = await vpn.proxyUrl();
-              return codexRestarter.restart(target, { proxy });
-            });
+            const connectionRevision = await manager.exclusive(async () => (await controller.state()).current.connectionRevision);
+            // Process startup can take a minute; it must not hold the configuration queue.
+            const proxy = await vpn.proxyUrl();
+            if (quitRequested) throw new Error('程序正在退出，已取消启动 Codex。');
+            restartTask = codexRestarter.restart(target, { proxy });
+            const result = await restartTask;
             await storage.record('operation', { operation: 'restart-codex', outcome: 'ok' });
-            return { ok: true, result };
+            return { ok: true, result, connectionRevision };
           } catch (error) {
             await storage.record('operation', { operation: 'restart-codex', outcome: 'error' });
             throw error;
-          } finally { restartingCodex = false; }
+          } finally { restartingCodex = false; restartTask = null; }
         }
         const selectedTransfer = input.client === 'claude' ? claudeTransfer : transfer;
         const selectedManager = input.client === 'claude' ? claude : manager;
@@ -605,11 +608,13 @@ app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
   if (!manager || finishingQuit) return;
   event.preventDefault();
-  if (updater?.status.phase === 'downloading') return;
   if (quitRequested) return;
   quitRequested = true;
+  const canceledDownload = updater?.cancelDownload();
   if (window) window.setTitle(`${displayName} · 正在等待请求完成`);
   manager.exclusive(async () => {
+    await canceledDownload;
+    await restartTask?.catch(() => {});
     const wasMonitoring = controller?.monitor.enabled;
     const wasClaudeMonitoring = claudeMonitor?.enabled;
     transfer?.discard(); claudeTransfer?.discard(); await controller?.monitor.shutdown();

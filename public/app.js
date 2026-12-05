@@ -11,6 +11,7 @@ let guideStep = 0, guideProfileId = null;
 let restartNeeded = false, restartDismissed = false, restartBaseline = null;
 let restartChangedAt = 0, restartStatusBusy = false;
 let updateState, updatePollBusy = false, updateDismissedVersion;
+let restartPending = false, updateActionPending = false, updateCancelPending = false;
 try { updateDismissedVersion = localStorage.getItem('update-dismissed-version'); } catch {}
 try {
   restartNeeded = localStorage.getItem('restart-needed') === '1';
@@ -53,7 +54,7 @@ function setRestartNeeded(value) {
   renderRestartReminder();
 }
 async function reconcileRestartReminder() {
-  if (!restartNeeded || !window.codexManager || restartStatusBusy) return;
+  if (!restartNeeded || !window.codexManager || restartStatusBusy || restartPending) return;
   // Old releases had only a sticky flag, with no evidence that a restart is still pending.
   if (!restartChangedAt || state?.current.connectionRevision === restartBaseline) {
     setRestartNeeded(false); return;
@@ -495,29 +496,44 @@ function refreshOne(p) {
   return run(async () => { notice(`查询 ${p.name}…`); const { result } = await api('refresh', { id: p.id }); notice(result.status === 'ok' ? '用量已更新' : `${p.name}：${result.message}`, result.status === 'error'); });
 }
 $('add').onclick = () => openEditor();
-function restartCodex() {
-  if (busy) {
-    $('restart-reminder').setAttribute('data-message', '');
-    $('restart-reminder').querySelector('p').textContent = '请等待当前操作完成后重试。';
-    return;
-  }
-  return run(async () => {
-  if (isClaude()) { await api('open-claude-cli', {}); notice('已打开新的 Claude Code CLI。'); return; }
+async function requestCodexRestart() {
+  if (restartPending) throw new Error('Codex 正在重启，请稍候。');
+  restartPending = true;
   const b = $('restart-codex'), now = $('restart-now'); b.disabled = now.disabled = true;
   $('restart-later').disabled = $('close-restart-reminder').disabled = true;
   now.querySelector('span').textContent = '重启中…';
   $('restart-reminder').removeAttribute('data-message');
   $('restart-reminder').querySelector('p').textContent = '请在确认后等待 Codex 重新打开。';
-  try { const result = await api('restart-codex', {}); if (!result.canceled) { setRestartNeeded(false); if (guideStep === 3) guideStep = 4; notice('Codex 已重新打开。'); } }
+  try {
+    const result = await api('restart-codex', { client: 'codex' });
+    if (!result.canceled) {
+      const latest = await api('state', { client: 'codex' });
+      result.needsAnotherRestart = !!result.connectionRevision && result.connectionRevision !== latest.current.connectionRevision;
+      if (!isClaude()) { state = latest; render(); }
+      if (!result.needsAnotherRestart) setRestartNeeded(false);
+    }
+    return result;
+  }
   catch (error) { $('restart-reminder').setAttribute('data-message', ''); $('restart-reminder').querySelector('p').textContent = error.message; throw error; }
   finally {
+    restartPending = false;
     b.disabled = now.disabled = false;
     $('restart-later').disabled = $('close-restart-reminder').disabled = false;
     now.querySelector('span').textContent = '立即重启';
     if ($('restart-reminder').querySelector('p').textContent === '请在确认后等待 Codex 重新打开。')
       $('restart-reminder').querySelector('p').textContent = '重新加载配置，继续你的对话。';
   }
-  });
+}
+async function restartCodex() {
+  if (restartPending) return;
+  try {
+    if (isClaude()) { await api('open-claude-cli', {}); notice('已打开新的 Claude Code CLI。'); return; }
+    const result = await requestCodexRestart();
+    if (!result.canceled) {
+      if (!result.needsAnotherRestart && guideStep === 3) { guideStep = 4; renderGuide(); }
+      notice(result.needsAnotherRestart ? '重启期间 API 已变化，请再次重启以加载新配置。' : 'Codex 已重新打开。');
+    }
+  } catch (error) { notice(error.message, true); }
 }
 $('restart-codex').onclick = $('restart-now').onclick = restartCodex;
 $('restart-later').onclick = $('close-restart-reminder').onclick = () => { restartDismissed = true; renderRestartReminder(); };
@@ -901,9 +917,15 @@ function renderUpdate(s) {
   $('update-version').textContent = `当前版本 ${s.currentVersion}`;
   $('update-status-text').textContent = status;
   $('install-update').disabled = updating || !s.canInstall;
+  $('install-update').disabled ||= updateActionPending;
   $('install-update').querySelector('span').textContent = updating ? s.phase === 'downloading' ? `${s.progress}%` : '更新中' : '更新并重启';
   $('check-update').disabled = updating || s.phase === 'checking';
   $('update-later').disabled = $('close-update-reminder').disabled = updating;
+  $('update-later').hidden = s.phase === 'downloading';
+  $('cancel-update').hidden = s.phase !== 'downloading';
+  $('cancel-update').disabled = updateCancelPending;
+  $('cancel-update').textContent = updateCancelPending ? '正在取消…' : '取消下载';
+  if (s.phase === 'available' && s.message) { $('update-detail').textContent = s.message; $('update-status-text').textContent = s.message; }
   layoutFloatingReminders();
 }
 function dismissUpdate() {
@@ -924,10 +946,17 @@ $('check-update').onclick = async () => {
   finally { if (updateState) renderUpdate(updateState); }
 };
 $('install-update').onclick = async () => {
-  if (busy || !updateState?.canInstall) return;
-  busy = true;
-  try { await api('install-update', {}); } catch (error) { $('update-detail').textContent = error.message; notice(error.message, true); }
-  finally { busy = false; pollUpdate(); }
+  if (updateActionPending || !updateState?.canInstall) return;
+  updateActionPending = true; renderUpdate(updateState);
+  try { const task = api('install-update', {}); pollUpdate(); await task; } catch (error) { $('update-detail').textContent = error.message; notice(error.message, true); }
+  finally { updateActionPending = false; pollUpdate(); }
+};
+$('cancel-update').onclick = async () => {
+  if (updateCancelPending || updateState?.phase !== 'downloading') return;
+  updateCancelPending = true; renderUpdate(updateState);
+  try { renderUpdate(await api('cancel-update', {})); }
+  catch { $('update-detail').textContent = '暂时无法取消，请重试。'; }
+  finally { updateCancelPending = false; if (updateState) renderUpdate(updateState); }
 };
 async function pollUpdate() {
   if (!window.codexManager || updatePollBusy) return;

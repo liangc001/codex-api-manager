@@ -1,6 +1,6 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.62",
+  "version": "1.0.63",
   "private": true,
   "type": "module",
   "description": "Local Windows API switchboard for Codex and Claude Code",

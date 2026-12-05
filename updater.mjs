@@ -34,6 +34,16 @@ async function readJSON(response) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
+function abortable(task, signal, discard) {
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(signal.reason);
+    if (signal.aborted) aborted(); else signal.addEventListener('abort', aborted, { once: true });
+    Promise.resolve(task).then(value => {
+      signal.removeEventListener('abort', aborted);
+      if (signal.aborted) { try { discard?.(value); } catch {} } else resolve(value);
+    }, error => { signal.removeEventListener('abort', aborted); reject(error); });
+  });
+}
 
 export const installScript = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -76,9 +86,10 @@ try {
 const launcherScript = 'Option Explicit\r\nDim shell\r\nSet shell = CreateObject("WScript.Shell")\r\nshell.Run Chr(34) & shell.ExpandEnvironmentStrings("%SystemRoot%") & "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" & Chr(34) & " -NoProfile -NonInteractive -EncodedCommand " & WScript.Arguments(0), 0, False\r\n';
 
 export class Updater {
-  constructor({ version, target, root, fetcher, startHelper = spawn }) {
+  constructor({ version, target, root, fetcher, startHelper = spawn, idleTimeoutMs = 30000 }) {
     this.version = version; this.target = target; this.root = path.resolve(root); this.fetcher = fetcher; this.startHelper = startHelper;
     this.status = { currentVersion: version, phase: 'idle', canInstall: !!target, progress: 0 };
+    this.idleTimeoutMs = idleTimeoutMs;
   }
   state() { return { ...this.status }; }
   async check() {
@@ -101,36 +112,60 @@ export class Updater {
     this.status.phase = 'downloading'; this.status.progress = 0; this.status.message = '';
     const release = this.release;
     const dir = path.join(this.root, crypto.randomUUID());
+    const controller = new AbortController(); let finish, timer, stalled = false;
+    const download = { controller, canceled: false, done: new Promise(resolve => { finish = resolve; }) };
+    this.download = download;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15 * 60 * 1000)]);
+    const activity = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { stalled = true; controller.abort(new Error('stalled')); }, this.idleTimeoutMs);
+      timer.unref?.();
+    };
     try {
       await fs.access(this.target);
       await fs.mkdir(dir, { recursive: true });
       const probe = path.join(path.dirname(this.target), `.codex-update-${crypto.randomUUID()}.tmp`);
       try { await fs.writeFile(probe, '', { flag: 'wx' }); } finally { await fs.rm(probe, { force: true }); }
-      const response = await this.fetcher(release.url, { credentials: 'omit', cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(15 * 60 * 1000) });
+      signal.throwIfAborted(); activity();
+      const response = await abortable(this.fetcher(release.url, { credentials: 'omit', cache: 'no-store', redirect: 'follow', signal }),
+        signal, value => { value.body?.cancel().catch(() => {}); });
       const final = new URL(response.url || release.url);
       if (!response.ok || final.protocol !== 'https:' || final.username || final.password
         || !['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'].includes(final.hostname)) {
-        await response.body?.cancel().catch(() => {}); throw new Error('download');
+        response.body?.cancel().catch(() => {}); throw new Error('download');
       }
-      const reader = response.body.getReader(); const file = await fs.open(path.join(dir, 'app.exe'), 'wx');
+      const reader = response.body.getReader(); let file;
       const hash = crypto.createHash('sha256'); let bytes = 0;
       try {
+        file = await fs.open(path.join(dir, 'app.exe'), 'wx');
         while (true) {
-          const { done, value } = await reader.read(); if (done) break;
+          const { done, value } = await abortable(reader.read(), signal); if (done) break;
+          signal.throwIfAborted(); activity();
           bytes += value.byteLength; if (bytes > release.size || bytes > MAX) throw new Error('size');
           hash.update(value); await file.writeFile(value);
           this.status.progress = Math.floor(bytes / release.size * 100);
         }
-      } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); await file.close(); }
+      } finally { await abortable(reader.cancel(), signal).catch(() => {}); reader.releaseLock(); await file?.close(); }
+      clearTimeout(timer); signal.throwIfAborted();
       if (bytes !== release.size || hash.digest('hex') !== release.digest) throw new Error('checksum');
       const job = path.join(dir, 'job.json');
       await fs.writeFile(job, JSON.stringify({ target: path.resolve(this.target), pid: process.pid, version: release.version, digest: release.digest }), { flag: 'wx' });
+      signal.throwIfAborted();
       this.job = job; this.status.phase = 'installing'; return job;
     } catch {
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
-      this.status.phase = 'error'; this.status.message = '更新下载或校验失败，旧版本已保留，请重试。';
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+      this.status.progress = 0;
+      if (download.canceled) { this.status.phase = 'available'; this.status.message = '已取消更新，可稍后重试。'; return null; }
+      this.status.phase = 'error'; this.status.message = stalled ? '下载长时间无响应，请检查网络后重试；旧版本已保留。' : '更新下载或校验失败，旧版本已保留，请重试。';
       throw new Error(this.status.message);
-    }
+    } finally { clearTimeout(timer); this.download = null; finish(); }
+  }
+  async cancelDownload() {
+    const download = this.download;
+    if (!download || this.status.phase !== 'downloading') return this.state();
+    download.canceled = true; download.controller.abort(new Error('canceled'));
+    await download.done;
+    return this.state();
   }
   async launchInstaller() {
     if (!this.job) throw new Error('更新文件未就绪。');

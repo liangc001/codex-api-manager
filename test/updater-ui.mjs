@@ -105,8 +105,9 @@ try {
   }
   await page.locator('#restart-later').click();
   await page.locator('#install-update').click();
-  await page.waitForFunction(() => document.querySelector('#install-update').disabled);
-  assert.ok((await page.locator('#update-detail').textContent()).includes('42%'));
+  await page.locator('#update-detail').filter({ hasText: '42%' }).waitFor();
+  assert.equal(await page.locator('#cancel-update').isVisible(), true);
+  assert.equal(await page.locator('#cancel-update').isEnabled(), true);
   assert.equal(await page.locator('#update-later').isDisabled(), true);
   assert.equal(await page.locator('#close-update-reminder').isDisabled(), true);
   await page.waitForFunction(() => !document.querySelector('#install-update').disabled);
@@ -130,7 +131,7 @@ try {
     const { Updater } = process.mainModule.require(app.getAppPath() + '/updater.mjs');
     const fs = process.mainModule.require('node:fs');
     app.updateQA.mode = 'available';
-    Updater.prototype.prepare = async function () { this.status.phase = 'installing'; };
+    Updater.prototype.prepare = async function () { this.status.phase = 'installing'; return 'synthetic-ready-job'; };
     Updater.prototype.launchInstaller = async function () {
       const config = fs.readFileSync(temp + '/codex/config.toml', 'utf8');
       fs.writeFileSync(temp + '/installer-receipt.json', JSON.stringify({ restored: !config.includes('127.0.0.1'), upstream: config.includes('update-qa.example') }));

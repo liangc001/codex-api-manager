@@ -5,6 +5,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { managerWindow } from './desktop-unlock.mjs';
 
 const oldExe = path.resolve(process.argv[2] || 'dist/Codex-API-Manager.exe');
 const newExe = path.resolve(process.argv[3] || 'dist-public-1.0.54/Codex-API-Manager.exe');
@@ -48,7 +49,7 @@ function stopTestCopy() {
 try {
   await fs.copyFile(oldExe, target);
   app = await electron.launch({ executablePath: oldRuntime, env, timeout: 60000 });
-  const page = await app.firstWindow();
+  const page = await managerWindow(app, password);
   await page.waitForFunction(() => document.querySelector('#count')?.textContent === '0');
   await page.locator('#close-guide').click();
   await page.evaluate(async () => {
@@ -115,11 +116,7 @@ try {
   assert.doesNotMatch(await fs.readFile(path.join(root, 'codex/config.toml'), 'utf8'), /127\.0\.0\.1/);
   stopTestCopy();
   app = await electron.launch({ executablePath: newRuntime, env, timeout: 60000 });
-  const locked = await app.firstWindow();
-  await locked.locator('#unlock-form').waitFor();
-  await locked.locator('#startup-password').fill(password);
-  await locked.locator('#unlock-submit').click();
-  const main = await until(async () => app.windows().find(w => /\/index\.html$/.test(w.url())));
+  const main = await managerWindow(app, password);
   await main.waitForFunction(() => document.querySelector('#count')?.textContent === '1');
   await main.locator('#quick-links-list').getByRole('link', { name: /Preserved shortcut/ }).waitFor();
   if (emptyVpn) {

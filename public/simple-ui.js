@@ -78,7 +78,7 @@
   };
   $('codex-official-page').onclick = () => api('codex-official-page', {}).catch(error => notice(error.message, true));
   $('interface-toggle').onclick = async () => {
-    if (busy || changeModePending || actionPending) { notice('请等待当前操作完成。'); return; }
+    if (busy || changeModePending) { notice('请等待当前操作完成。'); return; }
     if (document.querySelector('dialog[open]')) return;
     const next = mode === 'simple' ? 'full' : 'simple'; changeModePending = true; $('interface-toggle').disabled = true;
     try {
@@ -96,21 +96,23 @@
     if (!state.profiles.some(p => p.id === id && p.hasKey)) return;
     actionPending = true; render(); feedback('正在切换…');
     $('notice').hidden = true;
+    let switched = false;
     await run(async () => {
+      try { await api('switch', { id }); if (selectedClient === 'codex') markConnectionChange(); switched = true; }
+      catch (error) { feedback(error.message, true); }
+    });
+    if (switched) {
       try {
-        await api('switch', { id });
-        if (selectedClient === 'codex') markConnectionChange();
-        await load();
         if (selectedClient === 'claude') {
           await api('open-claude-cli', {}); feedback('已打开新的 Claude Code');
         } else {
           feedback('请确认重启 Codex…');
-          const result = await api('restart-codex', {});
+          const result = await requestCodexRestart();
           if (result.canceled) feedback('API 已切换，稍后重启 Codex 即可');
-          else { setRestartNeeded(false); feedback('已切换，Codex 已重新打开'); }
+          else feedback(result.needsAnotherRestart ? 'API 已变化，请再次重启 Codex' : '已切换，Codex 已重新打开');
         }
       } catch (error) { feedback(error.message, true); }
-    });
+    }
     actionPending = false; render();
   };
   let networkState;
