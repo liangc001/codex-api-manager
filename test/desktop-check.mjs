@@ -41,11 +41,14 @@ try {
   assert.ok(!JSON.stringify(state).includes('qa-original-key'));
   assert.equal(state.monitor.enabled, false);
   assert.equal(await page.locator('#monitor-body').isVisible(), false);
-  assert.equal(await page.locator('footer').count(), 0);
+  assert.equal(await page.locator('main > footer').count(), 0);
   assert.equal(state.dataDir, dataRoot);
   assert.equal(state.cacheDir, path.join(dataRoot, 'cache'));
   assert.equal(await page.locator('#import-legacy').count(), 0);
   assert.equal((await page.evaluate(() => window.codexManager.request('import-legacy', {}))).error, '不存在的操作。');
+  await page.locator('#close-guide').click();
+  // Only close monitoring in this isolated fixture; never restart the real Codex.
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }); });
   await page.locator('#import').click();
   await page.waitForFunction(() => document.querySelector('.profile.active h3')?.textContent === 'test.example');
   await page.locator('#monitor-toggle').check();
@@ -68,6 +71,7 @@ try {
   const migrated = dataRoot;
   await page.locator('#settings').click();
   await page.locator('#settings-dialog').waitFor({ state: 'visible' });
+  await page.locator('#settings-tab-data').click();
   assert.equal(await page.locator('#storage-details').getAttribute('open'), null);
   assert.equal(await page.locator('#choose-data').count(), 0);
   assert.equal(await page.locator('#data-path').inputValue(), migrated);
@@ -105,6 +109,7 @@ try {
   assert.deepEqual(errors, []);
   await page.locator('#settings').click();
   await page.locator('#settings-dialog').waitFor({ state: 'visible' });
+  await page.locator('#settings-tab-data').click();
   await page.locator('#logging-enabled').uncheck();
   await page.locator('#save-settings').click();
   await page.waitForFunction(() => document.querySelector('#settings-notice').textContent === '已保存');

@@ -64,6 +64,7 @@ body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-ca
 body[data-interface="simple"] :is(#restart-reminder, #update-banner) > strong { grid-column: 1; grid-row: 1; align-self: center; font-size: 14px; line-height: 1.4; letter-spacing: 0; }
 body[data-interface="simple"] :is(#restart-reminder, #update-banner) > p { font-size: 12px; margin: 0; grid-column: 1 / -1; }
 body[data-interface="simple"] #restart-reminder > p { display: none; }
+body[data-interface="simple"] #restart-reminder[data-message] > p { display: block; }
 body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-actions { grid-column: 1 / -1; margin: 0; }
 body[data-interface="simple"] :is(#restart-reminder, #update-banner) .restart-card-actions button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
 body[data-interface="simple"].update-floating-open #restart-reminder[popover] { bottom: calc(var(--update-reminder-height) + 28px); }

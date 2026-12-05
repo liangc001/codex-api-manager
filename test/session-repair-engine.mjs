@@ -76,12 +76,24 @@ try {
   const id = started.result.thread.id;
   const turn = await server.call('turn/start', { threadId: id, input: [{ type: 'text', text: 'Synthetic user history for migration.', text_elements: [] }] });
   assert.ok(turn.result, JSON.stringify(turn.error)); await server.completed(); await server.close(); server = null;
+  const baseline = path.join(temp, 'baseline');
+  await fs.cp(home, baseline, { recursive: true });
   await fs.writeFile(configPath, config('codex_api_manager'));
   server = new Server(); await server.init();
   const mismatch = await server.call('thread/resume', { threadId: id });
-  assert.ok(mismatch.error, 'Current engine should reproduce provider mismatch');
-  assert.match(mismatch.error.message, /current provider|provider mismatch/i);
-  console.log('Original mismatch reproduced'); await server.close(); server = null;
+  if (mismatch.error) {
+    assert.match(mismatch.error.message, /current provider|provider mismatch/i);
+    console.log('Original mismatch reproduced');
+  } else {
+    assert.ok(mismatch.result?.thread, 'Resume must either succeed or report a provider mismatch');
+    console.log('Current engine permits resume across providers; migration still tested against the original fixture.');
+  }
+  await server.close(); server = null;
+  // Resume may rewrite indexes on newer engines. Restore only our isolated fixture.
+  assert.equal(path.dirname(home), temp);
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await fs.cp(baseline, home, { recursive: true });
+  await fs.writeFile(configPath, config('codex_api_manager'));
   const manager = { home, configPath, dataDir, origin: 'isolated-engine-test', codec: await portableCodec(dataDir) };
   const service = new SessionRepair(manager, { assertStopped: async () => { assert.equal(server, null); } });
   const scan = await service.scan(); assert.equal(scan.entries.find(e => e.id === id)?.eligible, true);

@@ -68,11 +68,11 @@ try {
   await page.locator('#hide-to-tray').click();
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   // Invoke the actual native tray menu callback, preserving the shared switch workflow.
-  await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '切换 API').submenu.items[0].submenu.items[1].click());
+  await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '切换 Codex API').submenu.items[0].submenu.items[1].click());
   await page.waitForFunction(() => document.querySelector('#current-name').textContent === 'Beta');
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
   assert.equal(await page.locator('#restart-reminder').isVisible(), true);
-  assert.equal(await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '切换 API').submenu.items[0].submenu.items[1].checked), true);
+  assert.equal(await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '切换 Codex API').submenu.items[0].submenu.items[1].checked), true);
   await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '重启 Codex').click());
   await page.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#restart-reminder').hidden);
   assert.equal(await app.evaluate(({ app }) => app.modelQA.restarts), 1);

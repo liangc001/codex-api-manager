@@ -98,6 +98,17 @@ try {
   await page.getByText('已切换，Codex 已重新打开', { exact: true }).waitFor();
   assert.equal(await app.evaluate(({ app }) => app.simpleQA.restarts), 1);
   assert.equal(JSON.parse(await fs.readFile(path.join(root, 'codex/auth.json'), 'utf8')).OPENAI_API_KEY, 'synthetic-key-simple');
+  const originalId = await page.locator('#simple-api').inputValue();
+  const secondId = await page.evaluate(async () => {
+    await api('save', { name: 'Second API', url: 'https://second.example.invalid/v1', key: 'synthetic-second-key', model: 'fixture', effort: 'high', adapter: 'none' });
+    const second = (await api('state')).profiles.find(p => p.name === 'Second API');
+    await api('switch', { id: second.id }); await load(); return second.id;
+  });
+  assert.equal(await page.locator('#simple-api').inputValue(), secondId, 'Simple selection must follow an API changed through another entry point');
+  await page.locator('#simple-api').selectOption(originalId);
+  await page.evaluate(() => load());
+  assert.equal(await page.locator('#simple-api').inputValue(), originalId, 'An unstarted manual selection should survive a refresh');
+  await page.evaluate(async ({ originalId, secondId }) => { await api('switch', { id: originalId }); await api('delete', { id: secondId }); await load(); }, { originalId, secondId });
   await app.evaluate(({ app }) => { app.simpleQA.response = 0; });
   await page.locator('#simple-start').click();
   await page.getByText('API 已切换，稍后重启 Codex 即可', { exact: true }).waitFor();
@@ -106,6 +117,9 @@ try {
   await page.locator('#simple-start').click();
   await page.locator('#simple-feedback').filter({ hasText: '模拟重启失败' }).waitFor();
   assert.equal(await page.locator('#simple-start').isEnabled(), true);
+  await page.locator('#restart-now').click();
+  await page.waitForFunction(() => document.querySelector('#restart-reminder p').textContent === '模拟重启失败' && !document.body.classList.contains('busy'));
+  assert.equal(await page.locator('#restart-reminder p').isVisible(), true, 'Simple mode must show actionable restart errors');
   await app.evaluate(({ app }) => { app.simpleQA.fail = false; });
   await page.locator('#simple-start').click();
   await page.getByText('已切换，Codex 已重新打开', { exact: true }).waitFor();

@@ -31,7 +31,7 @@ try {
   });
   await page.waitForFunction(() => document.querySelector('#connection-status').textContent === '直连 · 待重启');
   assert.equal(await app.evaluate(({ app }) => app.failureShown), true);
-  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), 'Codex API 管理');
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), 'API 切换台');
   assert.equal((await page.evaluate(() => window.codexManager.request('metrics'))).enabled, false);
   assert.ok(!(await fs.readFile(path.join(temp, 'codex', 'config.toml'), 'utf8')).includes('127.0.0.1'));
   assert.equal(JSON.parse(await fs.readFile(path.join(temp, 'codex', 'auth.json'), 'utf8')).OPENAI_API_KEY, 'fake-qa-key');

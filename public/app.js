@@ -41,6 +41,8 @@ function markConnectionChange() {
   setRestartNeeded(true);
 }
 function setRestartNeeded(value) {
+  $('restart-reminder').removeAttribute('data-message');
+  $('restart-reminder').querySelector('p').textContent = '重新加载配置，继续你的对话。';
   restartNeeded = value; restartDismissed = false;
   restartChangedAt = value ? Date.now() : 0;
   try {
@@ -490,11 +492,12 @@ $('undo-delete').onclick = () => run(async () => {
   clearTimeout(undoDeleteTimer); undoDeleteToken = null; $('delete-undo').hidden = true; notice('已恢复 API');
 });
 function refreshOne(p) {
-  run(async () => { notice(`查询 ${p.name}…`); const { result } = await api('refresh', { id: p.id }); notice(result.status === 'ok' ? '用量已更新' : `${p.name}：${result.message}`, result.status === 'error'); });
+  return run(async () => { notice(`查询 ${p.name}…`); const { result } = await api('refresh', { id: p.id }); notice(result.status === 'ok' ? '用量已更新' : `${p.name}：${result.message}`, result.status === 'error'); });
 }
 $('add').onclick = () => openEditor();
 function restartCodex() {
   if (busy) {
+    $('restart-reminder').setAttribute('data-message', '');
     $('restart-reminder').querySelector('p').textContent = '请等待当前操作完成后重试。';
     return;
   }
@@ -503,9 +506,10 @@ function restartCodex() {
   const b = $('restart-codex'), now = $('restart-now'); b.disabled = now.disabled = true;
   $('restart-later').disabled = $('close-restart-reminder').disabled = true;
   now.querySelector('span').textContent = '重启中…';
+  $('restart-reminder').removeAttribute('data-message');
   $('restart-reminder').querySelector('p').textContent = '请在确认后等待 Codex 重新打开。';
   try { const result = await api('restart-codex', {}); if (!result.canceled) { setRestartNeeded(false); if (guideStep === 3) guideStep = 4; notice('Codex 已重新打开。'); } }
-  catch (error) { $('restart-reminder').querySelector('p').textContent = error.message; throw error; }
+  catch (error) { $('restart-reminder').setAttribute('data-message', ''); $('restart-reminder').querySelector('p').textContent = error.message; throw error; }
   finally {
     b.disabled = now.disabled = false;
     $('restart-later').disabled = $('close-restart-reminder').disabled = false;
@@ -827,6 +831,10 @@ setInterval(async () => {
 }, 1000);
 const reminderNodes = [$('update-banner'), $('restart-reminder')];
 let reminderDialogs = [];
+const reminderDock = el('div', 'reminder-dock');
+reminderDock.setAttribute('aria-hidden', 'true');
+let reminderDockParent;
+const reminderHostObserver = new ResizeObserver(() => requestAnimationFrame(layoutFloatingReminders));
 for (const node of reminderNodes) node.setAttribute('popover', 'manual');
 function syncReminderLayers() {
   const parent = reminderDialogs.filter(dialog => dialog.matches(':modal')).at(-1) || document.body;
@@ -846,8 +854,31 @@ const reminderDialogObserver = new MutationObserver(records => {
   layoutFloatingReminders();
 });
 for (const dialog of document.querySelectorAll('dialog')) reminderDialogObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+function layoutDialogReminders() {
+  const visible = [$('restart-reminder'), $('update-banner')].filter(node => !node.hidden);
+  const parent = visible[0]?.closest('dialog');
+  if (parent !== reminderDockParent) {
+    reminderDockParent?.classList.remove('has-reminder-dock');
+    reminderHostObserver.disconnect(); reminderDock.remove(); reminderDockParent = parent;
+    if (parent) { parent.classList.add('has-reminder-dock'); parent.append(reminderDock); reminderHostObserver.observe(parent); }
+  }
+  for (const node of reminderNodes) node.toggleAttribute('data-docked', !!parent);
+  if (!parent) return;
+  // Reserve real space inside the modal, while retaining the interactive top layer.
+  // The cards can no longer cover the modal's footer or form controls.
+  const width = reminderDock.getBoundingClientRect().width;
+  for (const node of visible) node.style.setProperty('--reminder-dock-width', width + 'px');
+  const heights = visible.map(node => node.offsetHeight);
+  reminderDock.style.height = (heights.reduce((sum, height) => sum + height, 0) + (visible.length - 1) * 8) + 'px';
+  const bounds = reminderDock.getBoundingClientRect(); let top = bounds.top;
+  visible.forEach((node, index) => {
+    node.style.setProperty('--reminder-dock-x', bounds.left + 'px');
+    node.style.setProperty('--reminder-dock-y', top + 'px'); top += heights[index] + 8;
+  });
+}
 function layoutFloatingReminders() {
   syncReminderLayers();
+  layoutDialogReminders();
   const updateHeight = $('update-banner').hidden ? 0 : $('update-banner').offsetHeight;
   const restartHeight = $('restart-reminder').hidden ? 0 : $('restart-reminder').offsetHeight;
   document.body.classList.toggle('update-floating-open', updateHeight > 0);
@@ -855,6 +886,8 @@ function layoutFloatingReminders() {
   document.body.style.setProperty('--update-reminder-height', `${updateHeight}px`);
   document.body.style.setProperty('--notification-space', `${updateHeight + restartHeight + (updateHeight && restartHeight ? 12 : 0) + 48}px`);
 }
+window.addEventListener('resize', layoutFloatingReminders);
+window.addEventListener('scroll', () => { if (reminderDockParent) layoutDialogReminders(); }, true);
 function renderUpdate(s) {
   updateState = s;
   const updating = ['downloading', 'installing'].includes(s.phase);

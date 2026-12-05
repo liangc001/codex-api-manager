@@ -36,6 +36,16 @@ try {
   assert.ok((await page.locator('#update-title').textContent()).includes('1.0.28'));
   assert.equal(await page.locator('#settings-dialog').evaluate(node => node.open), true);
   assert.equal(await page.locator('#update-banner').evaluate(node => node.matches(':popover-open') && node.closest('dialog')?.id === 'settings-dialog'), true);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => { rememberRestartBaseline('audit-before-change'); setRestartNeeded(true); });
+  await page.waitForFunction(() => document.querySelector('#restart-reminder').hasAttribute('data-docked'));
+  for (const id of ['save-settings', 'cancel-settings', 'close-settings', 'install-update', 'restart-now'])
+    await page.locator('#' + id).click({ trial: true });
+  assert.ok(await page.locator('.reminder-dock').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  await fs.mkdir('test-output', { recursive: true });
+  await page.screenshot({ path: 'test-output/audit-modal-notifications-390.png' });
+  await page.evaluate(() => setRestartNeeded(false));
+  await page.setViewportSize({ width: 1040, height: 820 });
   await fs.mkdir('test-output', { recursive: true });
   await page.screenshot({ path: 'test-output/update-above-settings.png' });
   await page.locator('#install-update').click();

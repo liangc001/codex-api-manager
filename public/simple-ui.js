@@ -1,6 +1,6 @@
 (() => {
   if (!window.codexManager) { $('interface-toggle').hidden = true; return; }
-  let mode = 'full', selection = {}, installation, checking = false, setupPending = false, actionPending = false, changeModePending = false;
+  let mode = 'full', selection = {}, activeSelection = {}, installation, checking = false, setupPending = false, actionPending = false, changeModePending = false;
   function applyMode(value) {
     mode = value === 'simple' ? 'simple' : 'full';
     document.body.dataset.interface = mode;
@@ -19,7 +19,9 @@
     if (!state) return;
     if (!changeModePending) applyMode(state.settings?.interfaceMode);
     const input = $('simple-api');
-    const prior = selection[client], active = state.profiles.find(p => p.active);
+    const active = state.profiles.find(p => p.active);
+    const prior = active && activeSelection[client] !== active.id ? active.id : selection[client];
+    activeSelection[client] = active?.id;
     input.replaceChildren(...state.profiles.map(p => new Option(p.name + (!p.hasKey ? ' · 未填写 Key' : ''), p.id)));
     if (!state.profiles.length) input.append(new Option('先添加一个 API', ''));
     input.value = state.profiles.some(p => p.id === prior) ? prior : active?.id || state.profiles[0]?.id || '';

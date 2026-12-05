@@ -18,7 +18,11 @@ async function launch() {
   await app.evaluate(({ app }) => {
     const { Manager } = process.mainModule.require(app.getAppPath() + '/core.mjs');
     app.usageCalls = [];
-    Manager.prototype.refresh = async function (id) { app.usageCalls.push(id); return { status: 'ok' }; };
+    Manager.prototype.refresh = async function (id) {
+      app.usageCalls.push(id); await new Promise(resolve => setTimeout(resolve, 80));
+      if (app.usageFail) throw new Error('合成的用量查询失败');
+      return { status: 'ok' };
+    };
   });
   return page;
 }
@@ -29,6 +33,20 @@ try {
     await page.evaluate(p => window.codexManager.request('save', p), { name, adapter, key, url: 'https://usage-qa.example/v1', model: 'qa-model', effort: 'high' });
   }
   await page.evaluate(() => load());
+  await page.getByRole('button', { name: '查看详情 Alpha', exact: true }).click();
+  await page.locator('#details-refresh').click();
+  await page.waitForFunction(() => !document.body.classList.contains('busy'));
+  assert.equal(await page.locator('#details-refresh').isEnabled(), true, 'Details refresh must become usable after completion');
+  await app.evaluate(({ app }) => { app.usageFail = true; });
+  await page.locator('#details-refresh').click();
+  await page.waitForFunction(() => !document.body.classList.contains('busy'));
+  assert.equal(await page.locator('#details-refresh').isEnabled(), true, 'Details refresh must allow a retry after failure');
+  await app.evaluate(({ app }) => { app.usageFail = false; });
+  await page.locator('#details-refresh').click();
+  await page.waitForFunction(() => !document.body.classList.contains('busy'));
+  assert.equal(await app.evaluate(({ app }) => app.usageCalls.length), 3);
+  await page.locator('#close-api-details').click();
+  await app.evaluate(({ app }) => { app.usageCalls = []; });
   await page.locator('#refresh-all').click();
   assert.equal(await page.locator('#usage-list input:disabled').count(), 2);
   await page.locator('#usage-clear').click();
