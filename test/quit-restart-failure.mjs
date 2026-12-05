@@ -27,7 +27,7 @@ try {
       if (options.title === '监控已关闭') { app.failureShown = true; return { response: 0 }; }
       return { response: 1 };
     };
-    BrowserWindow.getAllWindows()[0].close();
+    app.quit();
   });
   await page.waitForFunction(() => document.querySelector('#connection-status').textContent === '直连 · 待重启');
   assert.equal(await app.evaluate(({ app }) => app.failureShown), true);

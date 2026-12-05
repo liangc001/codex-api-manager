@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStartup } from '../desktop/startup.cjs';
+import { createStartup, isStartup, shouldConnect } from '../desktop/startup.cjs';
 
 function fixture() {
   const executable = 'C:\\便携 tools\\Switchboard.exe', name = 'ApiSwitchboardVpn';
@@ -17,15 +17,35 @@ function fixture() {
       if (options.openAtLogin) rows.push({ name: options.name, path: options.path, args: options.args, enabled: options.enabled, scope: 'user' });
     },
   };
-  return { app, rows, writes, queries, service: createStartup({ app, executable, exists: () => true }), executable, name };
+  return { app, rows, writes, queries, service: createStartup({ app, executable, exists: () => true,
+    isLegacy: () => rows.some(row => row.name === name && row.scope === 'user' && !row.args.length) }), executable, name };
 }
 test('named startup registration uses launchItems, quoted lookup and explicit Windows approval', () => {
   const { service, executable, queries, writes } = fixture();
   assert.equal(service.state().enabled, false);
   assert.deepEqual(service.set(true), { supported: true, enabled: true, registered: true, blocked: false });
   assert.equal(queries.at(-1).path, '"' + executable + '"');
-  assert.deepEqual(writes[0], { name: 'ApiSwitchboardVpn', path: executable, args: [], openAtLogin: true, enabled: true });
+  assert.deepEqual(writes[0], { name: 'ApiSwitchboardVpn', path: executable, args: ['--startup'], openAtLogin: true, enabled: true });
   assert.equal(service.set(false).registered, false);
+});
+
+test('enabled legacy registration migrates to background arguments; disabled and foreign entries remain untouched', () => {
+  const { rows, service, executable, name, writes } = fixture();
+  rows.push({ name, path: executable, args: [], scope: 'user', enabled: false });
+  service.upgrade(); assert.equal(writes.length, 0);
+  rows[0].enabled = true; service.upgrade();
+  assert.deepEqual(writes[0].args, ['--startup']);
+  service.upgrade(); assert.equal(writes.length, 1);
+});
+
+test('startup VPN preference is independent of manual auto-connect and requires configured data', () => {
+  assert.equal(isStartup(['app.exe', '--startup']), true);
+  assert.equal(isStartup(['C:\\--startup.exe']), false);
+  assert.equal(shouldConnect(true, {}, { AutoConnect: false }, true), true);
+  assert.equal(shouldConnect(true, { startupConnectVpn: false }, { AutoConnect: true }, true), false);
+  assert.equal(shouldConnect(false, { startupConnectVpn: true }, { AutoConnect: false }, true), false);
+  assert.equal(shouldConnect(false, {}, { AutoConnect: true }, true), true);
+  assert.equal(shouldConnect(true, {}, {}, false), false);
 });
 test('other applications, copies, arguments and machine entries never masquerade as our registration', () => {
   const { rows, service, executable, name } = fixture();

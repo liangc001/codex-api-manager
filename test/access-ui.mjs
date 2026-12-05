@@ -66,9 +66,9 @@ try {
   const lockedAgain = await app.firstWindow();
   await lockedAgain.locator('#unlock-form').waitFor();
   assert.equal(await app.evaluate(({ ipcMain }) => ipcMain._invokeHandlers.has('manager:request')), false);
-  const closed = app.waitForEvent('close');
-  await lockedAgain.close();
-  await closed;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
+  await app.close();
   app = null;
   console.log('Startup password: isolated lock window, wrong password, sender validation, deferred initialization, automatic login, clear login and close passed.');
 } finally {

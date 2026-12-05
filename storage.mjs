@@ -24,6 +24,7 @@ export class StorageSettings {
     this.settings = { dataDir: this.root, logging: true, retentionDays: 30, autoUpdates: true, theme: 'light', interfaceMode: 'full', autoSessionRepair: false, sessionRepairExclusions: [], ...saved };
     if (this.portable) this.settings.dataDir = this.root;
     this.settings.startupInterfaceMode ??= 'remember';
+    this.settings.startupConnectVpn ??= true;
     this.validate(this.settings);
     // A disconnected custom drive must not silently create a fresh empty store.
     if (this.settings.dataDir !== this.root) await fs.access(path.join(this.settings.dataDir, 'profiles.json'));
@@ -40,12 +41,14 @@ export class StorageSettings {
     if (input.theme !== undefined && !['light', 'dark', 'system', 'rainbow'].includes(input.theme)) throw new Error('主题设置无效。');
     if (input.interfaceMode !== undefined && !['simple', 'full'].includes(input.interfaceMode)) throw new Error('界面模式无效。');
     if (input.startupInterfaceMode !== undefined && !['remember', 'simple', 'full'].includes(input.startupInterfaceMode)) throw new Error('启动界面设置无效。');
+    if (input.startupConnectVpn !== undefined && typeof input.startupConnectVpn !== 'boolean') throw new Error('开机连接设置无效。');
     if (input.usageSelection !== undefined && (!Array.isArray(input.usageSelection) || input.usageSelection.length > 5000 || input.usageSelection.some(id => typeof id !== 'string' || id.length > 100))) throw new Error('用量选择无效。');
   }
   get logDir() { return path.join(this.settings.dataDir, 'logs'); }
   state() { return { ...this.settings, portable: this.portable, settingsFile: this.settingsFile, logDir: this.logDir, warning: this.warning }; }
   async persist(settings = this.settings) {
     const saved = this.portable ? { format: 'portable-v1', logging: settings.logging, retentionDays: settings.retentionDays, autoUpdates: settings.autoUpdates, usageSelection: settings.usageSelection, theme: settings.theme, interfaceMode: settings.interfaceMode, startupInterfaceMode: settings.startupInterfaceMode, rainbowUnlocked: settings.rainbowUnlocked === true, autoSessionRepair: settings.autoSessionRepair, sessionRepairExclusions: settings.sessionRepairExclusions } : settings;
+    if (this.portable) saved.startupConnectVpn = settings.startupConnectVpn;
     await atomicWrite(this.settingsFile, JSON.stringify(saved, null, 2));
   }
   record(event, details = {}) {
@@ -107,6 +110,7 @@ export class StorageSettings {
     next.autoSessionRepair = input.autoSessionRepair ?? this.settings.autoSessionRepair ?? false;
     next.interfaceMode = input.interfaceMode ?? this.settings.interfaceMode ?? 'full';
     next.startupInterfaceMode = input.startupInterfaceMode ?? this.settings.startupInterfaceMode ?? 'remember';
+    next.startupConnectVpn = input.startupConnectVpn ?? this.settings.startupConnectVpn ?? true;
     next.sessionRepairExclusions = [...new Set(input.sessionRepairExclusions ?? this.settings.sessionRepairExclusions ?? [])];
     if (input.unlockPassword !== undefined) {
       if (typeof input.unlockPassword !== 'string' || input.unlockPassword.length > 100 || crypto.createHash('sha256').update(input.unlockPassword).digest('hex') !== RAINBOW_PASSWORD_HASH) throw new Error('口令不正确。');

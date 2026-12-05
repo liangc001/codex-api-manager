@@ -77,12 +77,14 @@ try {
   await page.waitForFunction(() => !restartPending && !document.body.classList.contains('busy') && document.querySelector('#restart-reminder').hidden);
   assert.equal(await app.evaluate(({ app }) => app.modelQA.restarts), 1);
   await app.evaluate(({ app, dialog, BrowserWindow }) => {
+    app.closeQA = null;
     dialog.showMessageBox = async (_window, options) => { app.closeQA = options; return { response: 2 }; };
     BrowserWindow.getAllWindows()[0].close();
   });
   await page.waitForTimeout(150);
-  assert.deepEqual(await app.evaluate(({ app }) => app.closeQA.buttons), ['缩小到托盘', '退出应用', '取消']);
-  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
+  assert.equal(await app.evaluate(({ app }) => app.closeQA), null);
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
+  await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '打开主窗口').click());
   await app.evaluate(({ dialog, BrowserWindow }) => {
     dialog.showMessageBox = async () => ({ response: 0 });
     BrowserWindow.getAllWindows()[0].close();
@@ -97,9 +99,7 @@ try {
   });
   await page.waitForTimeout(150);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
-  assert.equal(await app.evaluate(({ app }) => app.closeQA.defaultId), 0);
-  assert.equal(await app.evaluate(({ app }) => app.closeQA.message), '选择关闭方式');
-  assert.equal(await app.evaluate(({ app }) => app.closeQA.detail), undefined);
+  assert.equal(await app.evaluate(({ app }) => app.closeQA), null);
   assert.equal((await page.evaluate(() => window.codexManager.request('metrics'))).enabled, true);
   await app.evaluate(({ app }) => app.qaMenu.items.find(i => i.label === '打开主窗口').click());
   await page.evaluate(() => load());
@@ -151,11 +151,11 @@ try {
       }
       return { response: 1 };
     };
-    BrowserWindow.getAllWindows()[0].close();
+    app.qaMenu.items.find(i => i.label === '退出').click();
   }, process.argv[3] === 'later');
   await exited;
   assert.ok(!(await fs.readFile(path.join(temp, 'codex', 'config.toml'), 'utf8')).includes('127.0.0.1'));
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(temp, 'codex', 'quit-prompt.json'), 'utf8')).buttons, ['立即重启 Codex', '稍后自行重启']);
   assert.equal(await fs.access(path.join(temp, 'codex', 'quit-restarted.txt')).then(() => true, () => false), process.argv[3] !== 'later');
-  console.log('Models and tray UI passed, including close choice with monitoring on/off, cancel and minimize');
+  console.log('Models and tray UI passed: close silently hides with monitoring on/off, tray restores, explicit exit restores monitoring.');
 } finally { await app.close().catch(() => {}); await fs.rm(temp, { recursive: true, force: true }); }

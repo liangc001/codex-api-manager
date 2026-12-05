@@ -7,7 +7,7 @@ const { promisify } = require('node:util');
 const { pathToFileURL } = require('node:url');
 const codexRestarter = require('./restart-codex.cjs');
 const { WindowLayout, initialWindowOptions, startupMode } = require('./window-layout.cjs');
-const { createStartup } = require('./startup.cjs');
+const { createStartup, isStartup, shouldConnect } = require('./startup.cjs');
 const { VpnClient, createVpnNetwork, childProxyEnvironment } = require('./vpn-client.cjs');
 const displayName = 'API 切换台';
 app.setName(displayName);
@@ -33,7 +33,8 @@ let restartTask;
 let updater;
 let updateRequested = false;
 let tray;
-let closePrompt = false, confirmedWindowExit = false;
+const startupLaunch = isStartup(process.argv);
+let backgroundOnly = startupLaunch;
 let restartAfterShutdown = false;
 let vpnQuitFailed = false;
 async function restartForDirectConnection() {
@@ -43,8 +44,20 @@ async function restartForDirectConnection() {
   await storage.record('operation', { operation: 'restart-codex', outcome: 'ok' });
 }
 function showWindow() {
+  backgroundOnly = false;
   const target = window || accessWindow;
   if (target && !target.isDestroyed()) { if (target.isMinimized()) target.restore(); target.show(); target.focus(); }
+}
+function hideWindow() { backgroundOnly = true; (window || accessWindow)?.hide(); }
+function ensureTray() {
+  if (!tray) {
+    tray = new Tray(path.join(__dirname, '..', 'assets', 'icon.ico'));
+    tray.setToolTip(displayName);
+    tray.on('double-click', showWindow);
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '打开主窗口', click: showWindow }, { type: 'separator' }, { label: '退出', click: () => app.quit() },
+    ]));
+  }
 }
 function trayAction(action, id, client) {
   showWindow();
@@ -89,8 +102,8 @@ function renderTray(state, client = 'codex') {
       { label: '打开 Codex', enabled: !!netState?.imported && !netState.busy, click: () => runVpn('open-codex') },
       { label: '停止 agy 代理', enabled: !!netState?.agyActive, click: () => runVpn('disconnect-agy') },
     ] },
-    { label: '收起到托盘', click: () => window?.hide() },
-    { type: 'separator' }, { label: '退出', click: () => { if (controller.monitor.enabled) { showWindow(); window.close(); } else app.quit(); } },
+    { label: '收起到托盘', click: hideWindow },
+    { type: 'separator' }, { label: '退出', click: () => app.quit() },
   ]));
 }
 // 新版界面：设置环境变量 CODEX_MANAGER_UI=v2 后启用 public/v2，默认仍为旧版界面。
@@ -109,9 +122,10 @@ try {
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 else {
-  app.on('second-instance', showWindow);
+  app.on('second-instance', (_event, argv) => { if (!isStartup(argv)) showWindow(); });
   app.whenReady().then(async () => {
     if (storageError) throw storageError;
+    ensureTray();
     const vpnHome = path.join(dataRoot, 'vpn');
     const brokerPath = app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'Switchboard.Vpn.exe')
       : path.join(__dirname, '..', 'vpn/artifacts/broker/Switchboard.Vpn.exe');
@@ -143,6 +157,7 @@ else {
     if (accessMemory && !trusted) {
       const { unlockApplication } = require('./access-window.cjs');
       const accepted = await unlockApplication({ BrowserWindow, ipcMain, memory: accessMemory, onWindow: value => { accessWindow = value; },
+        shouldShow: () => !backgroundOnly, closeToTray: () => !quitRequested, onHide: hideWindow,
         prepare: bootstrapInfo ? async password => {
           const key = await bundledVpn.bundleKey(password, bootstrapInfo.salt);
           try {
@@ -174,6 +189,9 @@ else {
       state: () => ({ supported: true, enabled: fixtureStartWithWindows, registered: fixtureStartWithWindows, blocked: false }),
       set(value) { if (typeof value !== 'boolean') throw new Error('无效的启动设置。'); fixtureStartWithWindows = value; return this.state(); },
     } : createStartup({ app, executable: loginPath });
+    let startupWarning = '';
+    try { startup.upgrade?.(); } catch { startupWarning = '请重新开启开机启动以更新后台启动方式。'; }
+    const startupState = () => ({ ...startup.state(), connectVpn: storage.settings.startupConnectVpn !== false, notice: startupWarning });
     function vpnPreferences() {
       try { return JSON.parse(fsSync.readFileSync(path.join(vpnData, 'preferences.json'), 'utf8')); }
       catch { return {}; }
@@ -283,8 +301,13 @@ else {
           startup.set(input.value);
           return vpnResult(vpn.child ? await vpn.call('status') : vpnOverview(vpnStopped));
         }
-        if (route === 'startup-settings') return startup.state();
-        if (route === 'startup-set') return startup.set(input.value);
+        if (route === 'startup-settings') return startupState();
+        if (route === 'startup-set') { startup.set(input.value); startupWarning = ''; return startupState(); }
+        if (route === 'startup-connect-vpn') {
+          if (typeof input.value !== 'boolean') throw new Error('无效的启动设置。');
+          await manager.exclusive(() => storage.update({ ...storage.settings, startupConnectVpn: input.value }, manager, controller.monitor));
+          return startupState();
+        }
         if (['vpn-import', 'vpn-import-clash', 'vpn-import-v2ray'].includes(route)) {
           const clash = route === 'vpn-import-clash';
           const title = clash ? '选择 Clash 配置文件' : route === 'vpn-import-v2ray' ? '选择原 v2rayN 文件夹' : '选择可信的 VPN 便携目录（含 data 和 cores）';
@@ -410,7 +433,7 @@ else {
             return { ok: true, result: { restarted, restartFailed } };
           });
         }
-        if (route === 'hide-to-tray') { window.hide(); return { ok: true }; }
+        if (route === 'hide-to-tray') { hideWindow(); return { ok: true }; }
         if (route === 'open-claude-cli' && isClaude) {
           await new Promise((resolve, reject) => execFile('where.exe', ['claude'], { windowsHide: true, timeout: 5000 },
             error => error ? reject(new Error('未在 PATH 找到 Claude Code，请从已配置的终端运行 claude。')) : resolve()));
@@ -554,38 +577,27 @@ else {
     });
     windowLayout = new WindowLayout(window, screen, storage.settings.interfaceMode);
     window.removeMenu();
-    tray = new Tray(path.join(__dirname, '..', 'assets', 'icon.ico'));
-    tray.on('double-click', showWindow);
+    ensureTray();
     renderTray(await controller.state());
     await claude.state().then(s => renderTray(s, 'claude')).catch(() => {});
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event, url) => { if (url !== trustedPage) event.preventDefault(); });
     window.webContents.on('will-attach-webview', event => event.preventDefault());
     window.once('ready-to-show', () => {
-      window.show();
+      if (!backgroundOnly) window.show();
       accessWindow?.destroy(); accessWindow = null;
     });
     const startupVpn = vpnPreferences();
-    if (startupVpn.AutoConnect === true && fsSync.existsSync(path.join(vpnData, 'portable.key'))) {
-      setImmediate(() => vpn.call('connect').catch(() => {
+    if (shouldConnect(startupLaunch, storage.settings, startupVpn, fsSync.existsSync(path.join(vpnData, 'portable.key')))) {
+      setImmediate(() => vpn.call('connect').then(vpnResult).catch(() => {
         if (window && !window.webContents.isDestroyed())
           window.webContents.send('manager:tray-action', { action: 'vpn-startup-failed' });
       }));
     }
     window.on('close', event => {
-      if (!finishingQuit && !quitRequested && !confirmedWindowExit) {
+      if (!finishingQuit && !quitRequested) {
         event.preventDefault();
-        if (closePrompt) return;
-        closePrompt = true;
-        dialog.showMessageBox(window, { type: 'question', title: '关闭窗口',
-          message: '选择关闭方式',
-          buttons: ['缩小到托盘', '退出应用', '取消'], defaultId: 0, cancelId: 2,
-        }).then(result => {
-          if (result.response === 0) window?.hide();
-          else if (result.response === 1) {
-            confirmedWindowExit = true; app.quit();
-          }
-        }).catch(() => {}).finally(() => { closePrompt = false; });
+        hideWindow();
         return;
       }
       if (!finishingQuit && (controller.monitor.enabled || controller.monitor.active.size || claudeMonitor.enabled || claudeMonitor.active.size || ['downloading', 'installing'].includes(updater?.status.phase))) { event.preventDefault(); app.quit(); }
@@ -599,14 +611,16 @@ else {
       setTimeout(check, 2000).unref();
       setInterval(check, 6 * 60 * 60 * 1000).unref();
     }
-  }).catch(error => {
-    dialog.showErrorBox(displayName, error.code ? '无法启动，请检查本机数据目录的文件权限。' : error.message);
+  }).catch(async error => {
+    if (!backgroundOnly) dialog.showErrorBox(displayName, error.code ? '无法启动，请检查本机数据目录的文件权限。' : error.message);
+    else await storage?.record('startup', { outcome: 'error' });
     app.quit();
   });
 }
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
-  if (!manager || finishingQuit) return;
+  if (!manager) { quitRequested = true; return; }
+  if (finishingQuit) return;
   event.preventDefault();
   if (quitRequested) return;
   quitRequested = true;
@@ -636,7 +650,6 @@ app.on('before-quit', event => {
     if (updateRequested) await updater.launchInstaller();
   }).then(() => { finishingQuit = true; tray?.destroy(); app.quit(); }).catch(error => {
     quitRequested = false;
-    confirmedWindowExit = false;
     if (restartAfterShutdown && !controller?.monitor.enabled) {
       restartAfterShutdown = false;
       showWindow();

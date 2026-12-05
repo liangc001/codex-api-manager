@@ -2,7 +2,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createPasswordCheck } = require('./access-check.cjs');
 
-async function unlockApplication({ BrowserWindow, ipcMain, onWindow, record, memory, prepare }) {
+async function unlockApplication({ BrowserWindow, ipcMain, onWindow, record, memory, prepare, shouldShow = () => true, closeToTray, onHide }) {
   const check = createPasswordCheck(record || require('./access-config.cjs'));
   const file = path.join(__dirname, '..', 'public', 'unlock.html');
   const trustedPage = pathToFileURL(file).href;
@@ -52,13 +52,14 @@ async function unlockApplication({ BrowserWindow, ipcMain, onWindow, record, mem
     }
   });
   win.on('close', event => {
+    if (closeToTray?.()) { event.preventDefault(); onHide?.(); win.hide(); return; }
     if (preparing && !accepted) { closing = true; event.preventDefault(); }
   });
   win.once('closed', () => {
     ipcMain.removeHandler('access:unlock');
     if (!accepted) resolve(false);
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (shouldShow()) win.show(); });
   try { await win.loadFile(file); }
   catch (error) { win.destroy(); throw error; }
   return unlocked;

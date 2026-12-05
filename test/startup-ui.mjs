@@ -18,8 +18,15 @@ try {
   const toggle = page.locator('#vpn-startup');
   await page.waitForFunction(() => !document.querySelector('#vpn-startup').disabled);
   assert.equal(await toggle.isChecked(), false);
+  assert.equal(await page.locator('#startup-connect-vpn').isDisabled(), true);
   await toggle.check();
   await page.locator('#startup-status').filter({ hasText: '已开启' }).waitFor();
+  assert.equal(await page.locator('#startup-connect-vpn').isChecked(), true);
+  await page.locator('#startup-connect-vpn').uncheck();
+  await page.waitForFunction(() => !document.querySelector('#startup-connect-vpn').disabled);
+  assert.equal((await page.evaluate(() => api('state'))).settings.startupConnectVpn, false);
+  await page.locator('#startup-connect-vpn').check();
+  await page.waitForFunction(() => !document.querySelector('#startup-connect-vpn').disabled);
   await page.waitForTimeout(1600); // VPN refresh previously reset this checkbox.
   assert.equal(await toggle.isChecked(), true);
   await fs.mkdir('test-output', { recursive: true });
@@ -45,6 +52,7 @@ try {
   await page.locator('#startup-retry').click();
   await page.locator('#startup-status').filter({ hasText: 'Windows 禁用' }).waitFor();
   assert.equal(await toggle.isChecked(), false);
+  assert.equal((await page.evaluate(() => api('state'))).settings.startupConnectVpn, true);
   await app.evaluate(({ app }) => { app.startupQA.blocked = false; });
   await toggle.check();
   await page.locator('#startup-status').filter({ hasText: '已开启' }).waitFor();

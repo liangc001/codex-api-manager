@@ -211,7 +211,7 @@
             <h3>外观与启动</h3>
       <label class="setting-row">主题<select id="theme-select"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
       <label class="setting-row" id="startup-interface-row">启动界面<select id="startup-interface"><option value="remember">记住上次</option><option value="simple">简洁版</option><option value="full">完整版</option></select></label>
-      <div id="startup-control" class="startup-control" hidden><label class="monitor-toggle"><input id="vpn-startup" type="checkbox" disabled><span>开机启动</span></label><span id="startup-status" role="status">正在读取…</span><button id="startup-retry" type="button" class="plain" hidden>重试</button></div>
+      <div id="startup-control" class="startup-control" hidden><label class="monitor-toggle"><input id="vpn-startup" type="checkbox" disabled><span>开机启动</span></label><label class="monitor-toggle"><input id="startup-connect-vpn" type="checkbox" disabled><span>同时连接 VPN</span></label><span id="startup-status" role="status">正在读取…</span><button id="startup-retry" type="button" class="plain" hidden>重试</button></div>
       <details class="theme-unlock"><summary>隐藏主题</summary><div class="theme-unlock-controls"><input id="theme-password" type="password" autocomplete="off" placeholder="输入解锁口令" aria-label="隐藏主题口令"><button id="unlock-theme" type="button">解锁</button></div><p id="theme-unlock-status" role="status"></p></details>
       <h3 class="settings-section-title">软件更新</h3>
       <div class="update-control"><div><strong id="update-version">软件更新</strong><p id="update-status-text" role="status">检查 GitHub 发布版本</p></div><button id="check-update" type="button">检查更新</button></div>

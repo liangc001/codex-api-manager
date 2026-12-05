@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import electron from 'electron';
+import assert from 'node:assert/strict';
 
 // Register only a unique synthetic entry, never the live app or VPN.
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'switchboard startup 中文-'));
@@ -22,6 +23,10 @@ const service=createStartup({app,executable:${JSON.stringify(executable)},name:$
 try {
 assert.equal(service.state().registered,false);
 assert.equal(service.set(true).enabled,true);
+app.setLoginItemSettings({name:${JSON.stringify(name)},path:${JSON.stringify(executable)},args:[],openAtLogin:true,enabled:true});
+assert.equal(service.upgrade().enabled,true);
+const raw=require('node:child_process').execFileSync('reg.exe',['query','HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run','/v',${JSON.stringify(name)}],{windowsHide:true}).toString('latin1');
+assert.match(raw,/--startup/);
 app.setLoginItemSettings({name:${JSON.stringify(name)},path:${JSON.stringify(executable)},args:[],openAtLogin:true,enabled:false});
 assert.equal(service.state().blocked,true);
 assert.equal(service.set(true).enabled,true);
@@ -31,6 +36,7 @@ console.log('Native Windows startup passed: named entry, Chinese/spaced path, en
 finally { app.setLoginItemSettings({name:${JSON.stringify(name)},path:${JSON.stringify(executable)},args:[],openAtLogin:false});app.quit(); }
 });`);
   const result = await promisify(execFile)(electron, [script], { env, timeout: 30000, windowsHide: true });
+  assert.match(result.stdout, /Native Windows startup passed/, result.stderr);
   console.log(result.stdout.trim());
 } finally {
   for (const key of ['Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run']) {
