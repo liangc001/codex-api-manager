@@ -28,6 +28,7 @@ let claudeTransfer;
 let claudeMonitor;
 let gemini, geminiCli;
 let agy, agyCli, agyQuota, agyQuitFailed = false;
+let usageSchedule;
 let sessionRepair;
 let autoSessionRepair;
 let finishingQuit = false;
@@ -294,6 +295,31 @@ else {
       target: app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE ? process.env.PORTABLE_EXECUTABLE_FILE : null,
       fetcher: forPartition('codex-update-network') });
     await updater.cleanCompleted();
+    const { UsageSchedule } = await import('../usage-schedule.mjs');
+    usageSchedule = new UsageSchedule(async signal => {
+      const paused = () => signal.aborted || quitRequested || updater.status.phase === 'installing';
+      if (paused()) return;
+      const changed = client => {
+        if (!paused() && window && !window.webContents.isDestroyed()) window.webContents.send('manager:usage-refreshed', client);
+      };
+      // agy uses the current login and its existing dedicated connection.
+      const readyProxy = vpn.readyAgyProxy();
+      if (readyProxy && !agyQuota.busy && !agy.pending && !agy.warning && await agyCli.installed().catch(() => false) && !paused()) {
+        const result = await agyQuota.refresh({ signal, readyProxy }).catch(() => null);
+        if (result?.ok) changed('agy');
+      }
+      for (const [client, accountManager] of [['codex', manager], ['claude', claude]]) {
+        const fetcher = network(client + '-usage');
+        let updated = false;
+        for (const profile of accountManager.store.profiles) {
+          if (paused()) break;
+          if (!profile.encryptedKey || profile.adapter === 'none') continue;
+          if (await accountManager.refreshInBackground(profile, fetcher, signal).catch(() => false)) updated = true;
+        }
+        if (updated) changed(client);
+      }
+    });
+    usageSchedule.configure(storage.settings.usageRefreshMinutes);
     await storage.record('startup');
     // Only the trusted editor can request a saved key; general state never includes secrets.
     ipcMain.handle('manager:request', async (event, route, data) => {
@@ -615,7 +641,11 @@ else {
           if (await shell.openPath(folders[input.kind])) throw new Error('无法打开文件夹。');
           return { ok: true };
         }
-        if (route === 'settings') return { ok: true, result: await manager.exclusive(() => storage.update(input, manager, controller.monitor)) };
+        if (route === 'settings') {
+          const result = await manager.exclusive(() => storage.update(input, manager, controller.monitor));
+          if (!quitRequested) usageSchedule.configure(storage.settings.usageRefreshMinutes);
+          return { ok: true, result };
+        }
         if (route === 'clear-logs') {
           const result = await dialog.showMessageBox(window, { type: 'question', title: '清空日志', message: '删除当前数据目录中的所有运行日志？', buttons: ['取消', '清空日志'], defaultId: 0, cancelId: 0 });
           if (result.response === 1) await manager.exclusive(() => storage.clearLogs());
@@ -732,9 +762,10 @@ app.on('before-quit', event => {
   quitRequested = true;
   agyCli?.abort();
   agyQuota?.cancel();
+  const canceledUsage = usageSchedule?.stop();
   const canceledDownload = updater?.cancelDownload();
   if (window) window.setTitle(`${displayName} · 正在等待请求完成`);
-  manager.exclusive(async () => {
+  Promise.resolve(canceledUsage).then(() => manager.exclusive(async () => {
     await canceledDownload;
     await restartTask?.catch(() => {});
     const wasMonitoring = controller?.monitor.enabled;
@@ -759,8 +790,9 @@ app.on('before-quit', event => {
     if (restartAfterShutdown) { await restartForDirectConnection(); restartAfterShutdown = false; }
     await storage?.record('shutdown');
     if (updateRequested) await updater.launchInstaller();
-  }).then(() => { finishingQuit = true; tray?.destroy(); app.quit(); }).catch(error => {
+  })).then(() => { finishingQuit = true; tray?.destroy(); app.quit(); }).catch(error => {
     quitRequested = false;
+    usageSchedule?.configure(storage.settings.usageRefreshMinutes);
     if (restartAfterShutdown && !controller?.monitor.enabled) {
       restartAfterShutdown = false;
       showWindow();

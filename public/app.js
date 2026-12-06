@@ -1,5 +1,7 @@
 const $ = id => document.getElementById(id);
 let state, editingId = null, busy = false, metricsBusy = false, noticeTimer, loadGeneration = 0;
+const refreshedUsage = new Set();
+window.codexManager?.onUsageRefreshed?.(name => refreshedUsage.add(name));
 let client = 'codex';
 const isClaude = () => client === 'claude';
 const isAgy = () => client === 'agy';
@@ -681,6 +683,8 @@ function renderSettings() {
   $('data-path').value = s.dataDir; $('data-path').title = s.dataDir;
   $('logging-enabled').checked = s.logging;
   $('auto-updates').checked = s.autoUpdates !== false;
+  $('usage-refresh-settings').hidden = !window.codexManager;
+  $('usage-refresh-minutes').value = String(s.usageRefreshMinutes ?? 0);
   if (s.rainbowUnlocked && !document.querySelector('#theme-select option[value="rainbow"]')) {
     const option = el('option', '', '彩虹 · 隐藏款'); option.value = 'rainbow'; $('theme-select').append(option);
   }
@@ -778,7 +782,12 @@ $('settings-form').onsubmit = async e => {
   e.preventDefault(); if (busy || $('save-settings').hidden) return;
   busy = true; $('settings-form').setAttribute('aria-busy', 'true');
   try {
-    await api('settings', { dataDir: $('data-path').value, logging: $('logging-enabled').checked, retentionDays: Number($('retention-days').value), autoUpdates: $('auto-updates').checked, theme: $('theme-select').value, startupInterfaceMode: $('startup-interface').value });
+    await api('settings', {
+      dataDir: $('data-path').value, logging: $('logging-enabled').checked,
+      retentionDays: Number($('retention-days').value), autoUpdates: $('auto-updates').checked,
+      theme: $('theme-select').value, startupInterfaceMode: $('startup-interface').value,
+      usageRefreshMinutes: Number($('usage-refresh-minutes').value),
+    });
     await load(); renderSettings();
     window.managerTheme.apply(state.settings.theme, true);
     settingsNotice('已保存');
@@ -864,10 +873,20 @@ $('transfer-form').onsubmit = async event => {
   finally { busy = false; $('transfer-form').removeAttribute('aria-busy'); }
 };
 setInterval(async () => {
-  if (metricsBusy || !state || isAgy()) return;
+  if (metricsBusy || !state) return;
   metricsBusy = true;
   const requestedClient = client;
-  try { const metrics = await api('metrics'); if (client === requestedClient && document.body.dataset.client === client) renderMetrics(metrics); } catch {} finally { metricsBusy = false; }
+  try {
+    if (refreshedUsage.has(requestedClient) && !busy && !document.hidden && !document.querySelector('dialog[open]')) {
+      refreshedUsage.delete(requestedClient);
+      try { await load(); }
+      catch { refreshedUsage.add(requestedClient); }
+    }
+    if (requestedClient === 'agy' || requestedClient !== client) return;
+    const metrics = await api('metrics');
+    if (client === requestedClient && document.body.dataset.client === client) renderMetrics(metrics);
+  } catch {}
+  finally { metricsBusy = false; }
 }, 1000);
 const reminderNodes = [$('update-banner'), $('restart-reminder')];
 let reminderDialogs = [];

@@ -400,12 +400,37 @@ export class Manager {
   async refresh(id, fetcher) {
     const p = this.store.profiles.find(p => p.id === id);
     if (!p?.encryptedKey) throw new Error('请先填写此 API 的 Key。');
+    if (this.backgroundUsage?.id === id) this.backgroundUsage.controller.abort();
     const result = await queryUsage(p, await this.codec.decrypt(p.encryptedKey), fetcher);
+    await this.saveUsage(p, result);
+    return result;
+  }
+  async refreshInBackground(profile, fetcher, signal) {
+    if (signal.aborted || this.backgroundUsage || !this.store.profiles.includes(profile)) return false;
+    const task = { id: profile.id, controller: new AbortController() };
+    this.backgroundUsage = task;
+    const combined = AbortSignal.any([signal, task.controller.signal]);
+    try {
+      const key = await this.codec.decrypt(profile.encryptedKey);
+      const result = await queryUsage(profile, key, (url, options) => {
+        combined.throwIfAborted();
+        return fetcher(url, { ...options, signal: AbortSignal.any([options.signal, combined]) });
+      });
+      return await this.exclusive(async () => {
+        if (combined.aborted || !this.store.profiles.includes(profile)) return false;
+        if (result.status !== 'ok' && profile.usage?.status === 'ok') return false;
+        await this.saveUsage(profile, result);
+        return true;
+      });
+    } finally {
+      this.backgroundUsage = null;
+    }
+  }
+  async saveUsage(p, result) {
     const previous = this.store;
     this.store = { ...previous, profiles: previous.profiles.map(item => item === p ? { ...p, usage: result } : item) };
     try { await this.persist(); }
     catch (error) { this.store = previous; throw error; }
-    return result;
   }
   async testConnection(id, fetcher) {
     const p = this.store.profiles.find(p => p.id === id);

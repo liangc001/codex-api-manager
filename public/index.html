@@ -259,6 +259,13 @@
               </div>
               <label class="setting-row">自动检查更新<input id="auto-updates" type="checkbox"></label>
             </div>
+            <div class="settings-group" id="usage-refresh-settings" hidden>
+              <h3>额度</h3>
+              <label class="setting-row">自动刷新<select id="usage-refresh-minutes">
+                <option value="0">关闭</option><option value="5">每 5 分钟</option><option value="15">每 15 分钟</option>
+                <option value="30">每 30 分钟</option><option value="60">每 60 分钟</option>
+              </select></label>
+            </div>
             <div class="settings-group" id="login-control" hidden>
               <h3>登录</h3>
               <div class="setting-row"><div class="setting-copy"><strong>自动登录</strong><p id="login-status-text"></p></div><button id="forget-login" type="button">清除登录</button></div>

@@ -68,16 +68,51 @@ try {
   const settings = JSON.parse(await fs.readFile(path.join(temp, 'data', 'settings.json'), 'utf8'));
   assert.deepEqual(settings.usageSelection, [selected]);
   assert.ok(!JSON.stringify(settings).includes('fake-alpha-key'));
+  await app.evaluate(({ app, BrowserWindow }) => {
+    const req = process.mainModule.require;
+    const { UsageSchedule } = req(app.getAppPath() + '/usage-schedule.mjs');
+    const { Manager } = req(app.getAppPath() + '/core.mjs');
+    const original = UsageSchedule.prototype.schedule;
+    UsageSchedule.prototype.schedule = function () {
+      this.setTimer = (callback, delay) => {
+        app.runScheduledUsage = callback;
+        app.scheduledUsageDelay = delay;
+        return setTimeout(() => {}, delay).unref();
+      };
+      return original.call(this);
+    };
+    app.automaticCalls = [];
+    Manager.prototype.refreshInBackground = async function (profile) {
+      app.automaticCalls.push({ id: profile.id, visible: BrowserWindow.getAllWindows()[0].isVisible() });
+      await this.exclusive(() => this.saveUsage(profile, { status: 'ok', remaining: 123, unit: 'USD', checkedAt: new Date().toISOString() }));
+      return true;
+    };
+  });
   // Saving unrelated settings must retain the selection.
   await page.locator('#settings').click();
+  assert.equal(await page.locator('#usage-refresh-minutes').inputValue(), '0');
+  await page.locator('#usage-refresh-minutes').selectOption('15');
   await page.locator('#settings-tab-data').click();
   await page.locator('#logging-enabled').uncheck();
   await page.locator('#save-settings').click();
   await page.waitForFunction(() => document.querySelector('#settings-notice').textContent === '已保存');
   await page.locator('#close-settings').click();
+  await app.evaluate(async ({ app, BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.hide();
+    try { await app.runScheduledUsage(); }
+    finally { window.show(); }
+  });
+  assert.equal(await app.evaluate(({ app }) => app.scheduledUsageDelay), 15 * 60_000);
+  assert.equal(await app.evaluate(({ app }) => app.automaticCalls.length), 2);
+  assert.ok(await app.evaluate(({ app }) => app.automaticCalls.every(call => !call.visible)));
+  await page.waitForFunction(() => state.profiles.filter(profile => profile.usage?.remaining === 123).length === 2);
   await app.close(); app = null;
   page = await launch();
   await page.waitForFunction(() => document.querySelector('#count').textContent === '4');
+  await page.locator('#settings').click();
+  assert.equal(await page.locator('#usage-refresh-minutes').inputValue(), '15');
+  await page.locator('#close-settings').click();
   await page.locator('#refresh-all').click();
   assert.equal(await page.locator('#usage-list input:checked').count(), 1);
   assert.equal(await page.locator('#usage-list input:checked').getAttribute('data-id'), selected);

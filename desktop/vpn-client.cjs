@@ -99,6 +99,10 @@ class VpnClient {
     if (this.expectedProxy) throw new Error('VPN 线路不可用，未回退为直连。请重新连接或断开 VPN。');
     return null;
   }
+  readyAgyProxy() {
+    return this.child && this.last?.agyReady && (this.last.agyPort == null || this.last.agyPort === 10838)
+      ? 'http://127.0.0.1:10838' : null;
+  }
   async agyProxy({ timeout = 180000, signal } = {}) {
     let started = false;
     try {

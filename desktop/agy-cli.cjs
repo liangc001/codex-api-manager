@@ -97,9 +97,9 @@ class AgyCli {
     const help = await run(file, ['acp', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 32000 });
     return /--login\s+Log in with Google interactively, then exit/.test(help.stdout + help.stderr);
   }
-  async usage({ signal, onReady } = {}) {
+  async usage({ signal, onReady, readyProxy } = {}) {
     const file = await this.requireInstallation();
-    const proxy = await this.proxy(signal);
+    const proxy = readyProxy ?? await this.proxy(signal);
     signal?.throwIfAborted(); onReady?.();
     let result, closed;
     try {

@@ -38,19 +38,21 @@ export class AgyQuota {
   assertReady() {
     if (this.accounts.pending || this.accounts.warning) throw new Error('请先完成或恢复账号登录。');
   }
-  async refresh() {
+  async refresh({ signal, readyProxy } = {}) {
     if (this.busy) throw new Error('额度正在刷新。');
     const controller = new AbortController(); this.controller = controller; this.error = ''; this.phase = 'preparing';
-    const check = () => { if (controller.signal.aborted) throw new Error('已取消额度查询。'); };
+    const combined = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+    const check = () => { if (combined.aborted) throw new Error('已取消额度查询。'); };
     try {
       const identity = await this.accounts.exclusive(async () => {
+        check();
         this.assertReady();
         const current = agyIdentity(await this.accounts.credentials.read());
         if (!current) throw new Error('请先登录 agy。');
         return current;
       });
       check();
-      const raw = await this.query({ signal: controller.signal, onReady: () => { this.phase = 'fetching'; } });
+      const raw = await this.query({ signal: combined, readyProxy, onReady: () => { this.phase = 'fetching'; } });
       check(); const groups = parseAgyQuota(raw);
       await this.accounts.exclusive(async () => {
         check(); this.assertReady();
@@ -64,8 +66,9 @@ export class AgyQuota {
       });
       return { ok: true };
     } catch (error) {
-      if (controller.signal.aborted) return { canceled: true };
-      this.error = error.message; throw error;
+      if (combined.aborted) return { canceled: true };
+      if (!readyProxy) this.error = error.message;
+      throw error;
     } finally { this.controller = null; this.phase = 'idle'; }
   }
   async view(state) {

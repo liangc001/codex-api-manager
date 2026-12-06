@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { atomicWrite } from './core.mjs';
+import { usageRefreshIntervals } from './usage-schedule.mjs';
 
 // Cosmetic unlock only; this is not an authentication or secret-protection boundary.
 const RAINBOW_PASSWORD_HASH = 'f6bb66d8f5ab544b03d02ca7fd5b920f12bf5316284c491ea1dbd3be569cd86a';
@@ -25,6 +26,7 @@ export class StorageSettings {
     if (this.portable) this.settings.dataDir = this.root;
     this.settings.startupInterfaceMode ??= 'remember';
     this.settings.startupConnectVpn ??= true;
+    this.settings.usageRefreshMinutes ??= 0;
     this.validate(this.settings);
     // A disconnected custom drive must not silently create a fresh empty store.
     if (this.settings.dataDir !== this.root) await fs.access(path.join(this.settings.dataDir, 'profiles.json'));
@@ -36,6 +38,7 @@ export class StorageSettings {
     if (typeof input.dataDir !== 'string' || !path.isAbsolute(input.dataDir) || input.dataDir.length > 2000) throw new Error('请选择完整的本地文件夹路径。');
     if (typeof input.logging !== 'boolean' || ![7, 30, 90].includes(input.retentionDays)) throw new Error('日志设置无效。');
     if (input.autoUpdates !== undefined && typeof input.autoUpdates !== 'boolean') throw new Error('更新设置无效。');
+    if (input.usageRefreshMinutes !== undefined && !usageRefreshIntervals.includes(input.usageRefreshMinutes)) throw new Error('自动刷新间隔无效。');
     if (input.autoSessionRepair !== undefined && typeof input.autoSessionRepair !== 'boolean') throw new Error('自动兼容设置无效。');
     if (input.sessionRepairExclusions !== undefined && (!Array.isArray(input.sessionRepairExclusions) || input.sessionRepairExclusions.length > 5000 || input.sessionRepairExclusions.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)))) throw new Error('会话排除设置无效。');
     if (input.theme !== undefined && !['light', 'dark', 'system', 'rainbow'].includes(input.theme)) throw new Error('主题设置无效。');
@@ -49,6 +52,7 @@ export class StorageSettings {
   async persist(settings = this.settings) {
     const saved = this.portable ? { format: 'portable-v1', logging: settings.logging, retentionDays: settings.retentionDays, autoUpdates: settings.autoUpdates, usageSelection: settings.usageSelection, theme: settings.theme, interfaceMode: settings.interfaceMode, startupInterfaceMode: settings.startupInterfaceMode, rainbowUnlocked: settings.rainbowUnlocked === true, autoSessionRepair: settings.autoSessionRepair, sessionRepairExclusions: settings.sessionRepairExclusions } : settings;
     if (this.portable) saved.startupConnectVpn = settings.startupConnectVpn;
+    if (this.portable) saved.usageRefreshMinutes = settings.usageRefreshMinutes;
     await atomicWrite(this.settingsFile, JSON.stringify(saved, null, 2));
   }
   record(event, details = {}) {
@@ -111,6 +115,7 @@ export class StorageSettings {
     next.interfaceMode = input.interfaceMode ?? this.settings.interfaceMode ?? 'full';
     next.startupInterfaceMode = input.startupInterfaceMode ?? this.settings.startupInterfaceMode ?? 'remember';
     next.startupConnectVpn = input.startupConnectVpn ?? this.settings.startupConnectVpn ?? true;
+    next.usageRefreshMinutes = input.usageRefreshMinutes ?? this.settings.usageRefreshMinutes ?? 0;
     next.sessionRepairExclusions = [...new Set(input.sessionRepairExclusions ?? this.settings.sessionRepairExclusions ?? [])];
     if (input.unlockPassword !== undefined) {
       if (typeof input.unlockPassword !== 'string' || input.unlockPassword.length > 100 || crypto.createHash('sha256').update(input.unlockPassword).digest('hex') !== RAINBOW_PASSWORD_HASH) throw new Error('口令不正确。');
