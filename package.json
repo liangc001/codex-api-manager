@@ -1,6 +1,6 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.72",
+  "version": "1.0.73",
   "private": true,
   "type": "module",
   "description": "Windows API switchboard for Codex and Claude Code, with Antigravity CLI Google accounts",

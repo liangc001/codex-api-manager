@@ -376,8 +376,27 @@ button, input, select, label { font-size: var(--font-body); }
 .api-search-field { position: relative; flex: 1 1 230px; min-width: 0; }
 .api-search-field > .lucide { position: absolute; left: 11px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .api-search-field #api-search { width: 100%; min-height: 38px; padding-left: 35px; font-size: var(--font-body); }
-.api-filter-actions { display: flex; flex: none; gap: 8px; }
+.api-filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .api-filter-actions > button { min-height: 38px; white-space: nowrap; }
+.usage-refresh-picker {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  white-space: nowrap;
+  font-size: var(--font-caption, 12px);
+  color: var(--muted);
+}
+.usage-refresh-picker select {
+  width: auto;
+  min-width: 86px;
+  height: 34px;
+  margin: 0;
+  padding-block: 4px;
+  font-size: var(--font-caption, 12px);
+}
+.simple-usage-refresh { margin-top: 8px; }
 .profile-group-heading h3, .profile-group-count { font-size: var(--font-caption); }
 .profile-title h3 { letter-spacing: 0; }
 @media (max-width: 520px) {

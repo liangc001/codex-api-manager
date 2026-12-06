@@ -295,7 +295,7 @@ else {
       target: app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE ? process.env.PORTABLE_EXECUTABLE_FILE : null,
       fetcher: forPartition('codex-update-network') });
     await updater.cleanCompleted();
-    const { UsageSchedule } = await import('../usage-schedule.mjs');
+    const { UsageSchedule, usageRefreshIntervals } = await import('../usage-schedule.mjs');
     usageSchedule = new UsageSchedule(async signal => {
       const paused = () => signal.aborted || quitRequested || updater.status.phase === 'installing';
       if (paused()) return;
@@ -645,6 +645,14 @@ else {
           const result = await manager.exclusive(() => storage.update(input, manager, controller.monitor));
           if (!quitRequested) usageSchedule.configure(storage.settings.usageRefreshMinutes);
           return { ok: true, result };
+        }
+        if (route === 'usage-refresh-interval') {
+          if (!usageRefreshIntervals.includes(input.minutes)) throw new Error('自动刷新间隔无效。');
+          await manager.exclusive(async () => {
+            await storage.update({ ...storage.settings, usageRefreshMinutes: input.minutes }, manager, controller.monitor);
+            if (!quitRequested) usageSchedule.configure(storage.settings.usageRefreshMinutes);
+          });
+          return { minutes: storage.settings.usageRefreshMinutes };
         }
         if (route === 'clear-logs') {
           const result = await dialog.showMessageBox(window, { type: 'question', title: '清空日志', message: '删除当前数据目录中的所有运行日志？', buttons: ['取消', '清空日志'], defaultId: 0, cancelId: 0 });

@@ -53,6 +53,15 @@ try {
   const page = await managerWindow(app, password);
   await page.waitForFunction(() => document.querySelector('#count')?.textContent === '0');
   await page.locator('#close-guide').click();
+  const oldInterval = page.locator('#usage-refresh-minutes');
+  const verifyHomepageInterval = await oldInterval.count() > 0 && version === '1.0.73';
+  if (verifyHomepageInterval) {
+    await page.locator('#settings').click();
+    await oldInterval.selectOption('15');
+    await page.locator('#save-settings').click();
+    await page.waitForFunction(() => document.querySelector('#settings-notice').textContent === '已保存');
+    await page.locator('#close-settings').click();
+  }
   await page.evaluate(async () => {
     const profile = await window.codexManager.request('save', { name: 'Update fixture', url: 'https://update.example.invalid/v1',
       key: 'synthetic-update-key', model: 'fixture-model', effort: 'high', adapter: 'none' });
@@ -138,6 +147,10 @@ try {
   assert.equal(google.accounts[0].email, 'preserved-google@example.invalid');
   assert.ok(!JSON.stringify(google).includes('synthetic-google-update-token'));
   await main.waitForFunction(() => document.querySelector('#count')?.textContent === '1');
+  if (verifyHomepageInterval) {
+    assert.equal(await main.getByRole('combobox', { name: '额度自动刷新间隔' }).inputValue(), '15');
+    console.log('The refresh interval saved in Settings is preserved on the new homepage.');
+  }
   await main.locator('#quick-links-list').getByRole('link', { name: /Preserved shortcut/ }).waitFor();
   if (emptyVpn) {
     await main.locator('#vpn-controls').waitFor();

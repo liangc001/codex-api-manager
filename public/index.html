@@ -18,6 +18,15 @@
   <script src="./app.js" defer></script>
 </head>
 <body>
+  <template id="usage-refresh-template">
+    <label class="usage-refresh-picker">
+      <span>自动刷新</span>
+      <select aria-label="额度自动刷新间隔">
+        <option value="0">关闭</option><option value="5">5 分钟</option><option value="15">15 分钟</option>
+        <option value="30">30 分钟</option><option value="60">60 分钟</option>
+      </select>
+    </label>
+  </template>
   <main>
     <header>
       <div class="brand"><span class="brand-icon"><i data-lucide="square-terminal"></i></span><h1>API 切换台</h1></div>
@@ -43,6 +52,7 @@
         <span id="simple-connection" class="simple-connection" hidden>未配置</span>
         <p id="simple-api-meta" class="simple-api-meta"></p>
         <div id="simple-agy-quota" class="simple-agy-quota" hidden><span id="simple-agy-quota-text"></span><button id="simple-agy-refresh" type="button" class="plain">刷新额度</button><button id="simple-agy-quota-cancel" type="button" class="plain" hidden>取消</button></div>
+        <div class="simple-usage-refresh" data-usage-refresh hidden></div>
         <p id="simple-feedback" role="status" hidden></p>
         <button id="simple-agy-cancel" type="button" class="plain" hidden>取消登录</button>
       </div>
@@ -121,7 +131,15 @@
       <div id="agy-login-status" class="agy-login-status" role="status" hidden><i data-lucide="log-in"></i><span id="agy-login-message"></span><button id="agy-cancel-login" type="button" class="plain">取消</button></div>
       <p id="agy-message" class="notice" role="status" hidden></p>
       <section class="agy-quota-panel" aria-labelledby="agy-quota-title">
-        <div class="agy-quota-heading"><div><h2 id="agy-quota-title">剩余额度</h2><span id="agy-quota-updated">当前账号 · 官方额度</span></div><div class="agy-quota-actions"><span id="agy-quota-progress" role="status" hidden></span><button id="agy-refresh-quota" type="button"><i data-lucide="refresh-cw"></i><span>刷新额度</span></button><button id="agy-cancel-quota" type="button" class="plain" hidden>取消</button></div></div>
+        <div class="agy-quota-heading">
+          <div><h2 id="agy-quota-title">剩余额度</h2><span id="agy-quota-updated">当前账号 · 官方额度</span></div>
+          <div class="agy-quota-actions">
+            <span id="agy-quota-progress" role="status" hidden></span>
+            <button id="agy-refresh-quota" type="button"><i data-lucide="refresh-cw"></i><span>刷新额度</span></button>
+            <div data-usage-refresh hidden></div>
+            <button id="agy-cancel-quota" type="button" class="plain" hidden>取消</button>
+          </div>
+        </div>
         <p id="agy-quota-error" class="agy-quota-error" role="status" hidden></p>
         <div id="agy-quota-content" class="agy-quota-content"></div>
       </section>
@@ -152,7 +170,14 @@
     <div id="conflicts" class="notice warning" hidden></div>
     <section class="list-section" aria-label="API 列表">
       <div class="list-heading"><h2>API <span id="count"></span></h2><div class="secondary-actions"><button id="import-file" class="icon" title="导入配置文件" aria-label="导入配置文件"><i data-lucide="folder-input"></i></button><button id="export-file" class="icon" title="导出 API" aria-label="导出 API"><i data-lucide="folder-output"></i></button><button id="import" class="icon" title="导入当前 Codex 配置" aria-label="导入当前 Codex 配置"><i data-lucide="download"></i></button><button id="restore" class="icon" title="撤销切换" aria-label="撤销切换"><i data-lucide="undo-2"></i></button></div></div>
-      <div class="api-filters"><div class="api-search-field"><i data-lucide="search" aria-hidden="true"></i><input id="api-search" type="search" placeholder="搜索名称、地址或模型" aria-label="搜索 API"></div><div class="api-filter-actions"><button id="favorites-only" type="button" aria-pressed="false"><i data-lucide="star"></i>收藏</button><button id="refresh-all" type="button"><i data-lucide="refresh-cw"></i>刷新用量</button></div></div>
+      <div class="api-filters">
+        <div class="api-search-field"><i data-lucide="search" aria-hidden="true"></i><input id="api-search" type="search" placeholder="搜索名称、地址或模型" aria-label="搜索 API"></div>
+        <div class="api-filter-actions">
+          <button id="favorites-only" type="button" aria-pressed="false"><i data-lucide="star"></i>收藏</button>
+          <button id="refresh-all" type="button"><i data-lucide="refresh-cw"></i>刷新用量</button>
+          <div data-usage-refresh hidden></div>
+        </div>
+      </div>
       <div id="delete-undo" class="delete-undo" role="status" hidden><span id="delete-undo-text"></span><button id="undo-delete" type="button" class="plain">撤销删除</button></div>
       <div id="profiles" class="profiles"></div>
     </section>
@@ -258,13 +283,6 @@
                 <button id="check-update" type="button"><i data-lucide="refresh-cw"></i>检查更新</button>
               </div>
               <label class="setting-row">自动检查更新<input id="auto-updates" type="checkbox"></label>
-            </div>
-            <div class="settings-group" id="usage-refresh-settings" hidden>
-              <h3>额度</h3>
-              <label class="setting-row">自动刷新<select id="usage-refresh-minutes">
-                <option value="0">关闭</option><option value="5">每 5 分钟</option><option value="15">每 15 分钟</option>
-                <option value="30">每 30 分钟</option><option value="60">每 60 分钟</option>
-              </select></label>
             </div>
             <div class="settings-group" id="login-control" hidden>
               <h3>登录</h3>

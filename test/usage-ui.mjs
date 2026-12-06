@@ -3,16 +3,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
+import { managerWindow } from './desktop-unlock.mjs';
 
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'manager-usage-ui-'));
 const env = { ...process.env, CODEX_HOME: path.join(temp, 'codex'), CODEX_MANAGER_TEST_DATA: path.join(temp, 'data'), PORTABLE_EXECUTABLE_DIR: temp };
+const password = env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD;
+delete env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD;
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 const errors = [];
 async function launch() {
   const executable = process.argv[2];
   app = await electron.launch({ ...(executable ? { executablePath: path.resolve(executable), args: [] } : { args: ['.'] }), env });
-  const page = await app.firstWindow();
+  const page = await managerWindow(app, password);
   page.on('pageerror', e => errors.push(e.message));
   await page.waitForFunction(() => document.querySelector('#count').textContent !== '');
   await app.evaluate(({ app }) => {
@@ -88,10 +91,26 @@ try {
       return true;
     };
   });
+  const interval = () => page.getByRole('combobox', { name: '额度自动刷新间隔' });
+  assert.equal(await interval().inputValue(), '0');
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.equal(await interval().isVisible(), true);
+    assert.ok(await page.locator('.api-filters').evaluate(node => node.scrollWidth <= node.clientWidth));
+  }
+  await interval().selectOption('15');
+  await page.waitForFunction(() => state.settings.usageRefreshMinutes === 15);
+  await page.locator('#client-agy').click();
+  await page.locator('#agy-workspace').waitFor();
+  assert.equal(await interval().inputValue(), '15');
+  await page.locator('#interface-toggle').click();
+  await page.locator('.simple-usage-refresh select').waitFor();
+  assert.equal(await interval().inputValue(), '15');
+  await page.locator('#interface-toggle').click();
+  await page.locator('#client-codex').click();
   // Saving unrelated settings must retain the selection.
   await page.locator('#settings').click();
-  assert.equal(await page.locator('#usage-refresh-minutes').inputValue(), '0');
-  await page.locator('#usage-refresh-minutes').selectOption('15');
+  assert.equal(await page.locator('#settings-dialog [aria-label="额度自动刷新间隔"]').count(), 0);
   await page.locator('#settings-tab-data').click();
   await page.locator('#logging-enabled').uncheck();
   await page.locator('#save-settings').click();
@@ -110,9 +129,7 @@ try {
   await app.close(); app = null;
   page = await launch();
   await page.waitForFunction(() => document.querySelector('#count').textContent === '4');
-  await page.locator('#settings').click();
-  assert.equal(await page.locator('#usage-refresh-minutes').inputValue(), '15');
-  await page.locator('#close-settings').click();
+  assert.equal(await interval().inputValue(), '15');
   await page.locator('#refresh-all').click();
   assert.equal(await page.locator('#usage-list input:checked').count(), 1);
   assert.equal(await page.locator('#usage-list input:checked').getAttribute('data-id'), selected);

@@ -230,7 +230,40 @@ function renderUsage(p) {
   if (u?.checkedAt) right.title = '查询时间：' + new Date(u.checkedAt).toLocaleString('zh-CN');
   const refresh = button('refresh-cw', '刷新此 API 用量', () => refreshOne(p)); refresh.disabled = !p.hasKey || p.adapter === 'none'; right.append(refresh); row.append(right); return row;
 }
+const usageRefreshSelects = [];
+let savingUsageInterval = false;
+if (window.codexManager) {
+  for (const host of document.querySelectorAll('[data-usage-refresh]')) {
+    host.append($('usage-refresh-template').content.cloneNode(true));
+    const select = host.querySelector('select');
+    usageRefreshSelects.push(select);
+    select.onchange = async () => {
+      if (savingUsageInterval) return;
+      const minutes = Number(select.value);
+      savingUsageInterval = true;
+      usageRefreshSelects.forEach(picker => { picker.disabled = true; picker.value = String(minutes); });
+      try {
+        const saved = await api('usage-refresh-interval', { minutes });
+        if (state?.settings) state.settings.usageRefreshMinutes = saved.minutes;
+        await load();
+      } catch (error) { notice(error.message, true); }
+      finally {
+        savingUsageInterval = false;
+        renderUsageRefreshInterval();
+      }
+    };
+    host.hidden = false;
+  }
+}
+function renderUsageRefreshInterval() {
+  if (savingUsageInterval) return;
+  for (const select of usageRefreshSelects) {
+    select.disabled = !state?.settings;
+    select.value = String(state?.settings?.usageRefreshMinutes ?? 0);
+  }
+}
 function render() {
+  renderUsageRefreshInterval();
   document.body.dataset.client = client;
   $('client-codex').setAttribute('aria-pressed', String(isCodex()));
   $('client-claude').setAttribute('aria-pressed', String(isClaude()));
@@ -683,8 +716,6 @@ function renderSettings() {
   $('data-path').value = s.dataDir; $('data-path').title = s.dataDir;
   $('logging-enabled').checked = s.logging;
   $('auto-updates').checked = s.autoUpdates !== false;
-  $('usage-refresh-settings').hidden = !window.codexManager;
-  $('usage-refresh-minutes').value = String(s.usageRefreshMinutes ?? 0);
   if (s.rainbowUnlocked && !document.querySelector('#theme-select option[value="rainbow"]')) {
     const option = el('option', '', '彩虹 · 隐藏款'); option.value = 'rainbow'; $('theme-select').append(option);
   }
@@ -786,7 +817,6 @@ $('settings-form').onsubmit = async e => {
       dataDir: $('data-path').value, logging: $('logging-enabled').checked,
       retentionDays: Number($('retention-days').value), autoUpdates: $('auto-updates').checked,
       theme: $('theme-select').value, startupInterfaceMode: $('startup-interface').value,
-      usageRefreshMinutes: Number($('usage-refresh-minutes').value),
     });
     await load(); renderSettings();
     window.managerTheme.apply(state.settings.theme, true);
