@@ -2,7 +2,7 @@ namespace CampusLink;
 
 internal static class CodexLaunch
 {
-    internal sealed record Installation(string Executable);
+    internal sealed record Installation(string Executable, string? AppId = null);
 
     internal static async Task<Installation> Find(CancellationToken ct)
     {
@@ -14,7 +14,20 @@ internal static class CodexLaunch
             RedirectStandardOutput = true, RedirectStandardError = true
         };
         foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation" })
+            """
+            [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+            $package=Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1
+            if ($package) {
+              [xml]$manifest=Get-Content -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml')
+              $app=@($manifest.Package.Applications.Application) | Where-Object { $_.Executable -match '(^|[/\\])(ChatGPT|Codex)\.exe$' } | Select-Object -First 1
+              if ($app) {
+                $file=[IO.Path]::GetFullPath((Join-Path $package.InstallLocation $app.Executable))
+                if ($file.StartsWith($package.InstallLocation + '\',[StringComparison]::OrdinalIgnoreCase)) {
+                  @{Executable=$file;AppId=$package.PackageFamilyName+'!'+$app.Id} | ConvertTo-Json -Compress
+                }
+              }
+            }
+            """ })
             info.ArgumentList.Add(arg);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("无法查找 Codex，请确认已安装桌面版。");
         var stdout = process.StandardOutput.ReadToEndAsync(ct);
@@ -22,12 +35,17 @@ internal static class CodexLaunch
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(TimeSpan.FromSeconds(15));
         try { await process.WaitForExitAsync(limit.Token); }
         catch { if (!process.HasExited) process.Kill(true); throw; }
-        string root = (await stdout).Trim(); _ = await stderr;
-        if (process.ExitCode != 0 || string.IsNullOrEmpty(root) || !Path.IsPathFullyQualified(root) || root.Contains('\n'))
+        string result = (await stdout).Trim(); _ = await stderr;
+        Installation? installed = null;
+        if (process.ExitCode == 0 && result.Length != 0)
+        {
+            try { installed = JsonSerializer.Deserialize<Installation>(result); }
+            catch (JsonException) { }
+        }
+        if (installed == null || !Path.IsPathFullyQualified(installed.Executable))
             throw new InvalidOperationException("未找到 Codex 桌面版，请先在这台电脑安装 Codex。");
-        string executable = Path.Combine(root, "app", "ChatGPT.exe");
-        if (!File.Exists(executable)) throw new InvalidOperationException("Codex 安装不完整，请先修复或更新 Codex。");
-        return new(executable);
+        if (!File.Exists(installed.Executable)) throw new InvalidOperationException("Codex 安装不完整，请先修复或更新 Codex。");
+        return installed;
     }
 
     internal static bool IsRunning(Installation app)
@@ -76,10 +94,29 @@ internal static class CodexLaunch
         try
         {
             if (launch != null) launch(info);
-            else using (var child = Process.Start(info))
-                if (child == null) throw new InvalidOperationException("Codex 未能启动，请稍后重试。");
+            else
+            {
+                var child = Process.Start(info) ?? throw new InvalidOperationException("Codex 未能启动，请稍后重试。");
+                if (app.AppId is string appId) _ = SetTaskbarAndDispose(child, appId);
+                else child.Dispose();
+            }
         }
         catch (System.ComponentModel.Win32Exception)
         { throw new InvalidOperationException("无法启动 Codex，请检查安装是否完整。"); }
+    }
+
+    private static async Task SetTaskbarAndDispose(Process child, string appId)
+    {
+        using (child) await CodexTaskbar.Apply(child, appId);
+    }
+
+    internal static async Task<bool> SetTaskbarForRestart(int pid)
+    {
+        using var child = Process.GetProcessById(pid);
+        var installed = await Find(CancellationToken.None);
+        if (installed.AppId is not string appId ||
+            !string.Equals(child.MainModule?.FileName, installed.Executable, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return await CodexTaskbar.Apply(child, appId);
     }
 }

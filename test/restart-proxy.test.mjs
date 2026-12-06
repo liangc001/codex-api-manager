@@ -39,9 +39,14 @@ public class ProxyFixture { public static void Main(string[] args) {
     compiler.stderr.resume(); compiler.stdin.end(source);
     await new Promise((resolve, reject) => { compiler.once('error', reject); compiler.once('exit', code => code ? reject(new Error('Fixture compilation failed')) : resolve()); });
     const code = await fs.readFile(new URL('../desktop/restart-codex.cjs', import.meta.url), 'utf8');
-    const module = { exports: {} }, require = createRequire(import.meta.url);
-    vm.runInNewContext(code, { module, Buffer, setTimeout, clearTimeout, require: name => name === 'node:child_process' ? {
+    const module = { exports: {} }, require = createRequire(import.meta.url), taskbarPids = [];
+    vm.runInNewContext(code, { module, Buffer, setTimeout, clearTimeout, process: { resourcesPath: root }, __dirname: root,
+      require: name => name === 'node:fs' ? { existsSync: () => true } : name === 'node:child_process' ? {
       spawn: (command, args, options) => {
+        if (args[0] === '--codex-taskbar') {
+          taskbarPids.push(Number(args[1]));
+          return { on() {}, unref() {} };
+        }
         const script = Buffer.from(args.at(-1), 'base64').toString('utf16le');
         const patched = script.replace('$target = Find-Codex', "$target = @{ executable = $env:SWITCHBOARD_RESTART_FIXTURE_EXE; appId = 'fixture!app' }");
         assert.notEqual(patched, script);
@@ -52,6 +57,7 @@ public class ProxyFixture { public static void Main(string[] args) {
     assert.equal(result.restarted, true);
     const lines = (await fs.readFile(receipt, 'utf8')).trim().split(/\r?\n/);
     fixturePid = Number(lines[0]);
+    assert.deepEqual(taskbarPids, [fixturePid]);
     assert.deepEqual(lines.slice(1, 4), Array(3).fill('http://127.0.0.1:10839'));
     assert.equal(lines[4], 'localhost,127.0.0.1,::1');
     assert.equal(lines[5], '--proxy-server=http://127.0.0.1:10839|--proxy-bypass-list=localhost;127.0.0.1;[::1]');

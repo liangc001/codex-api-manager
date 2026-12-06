@@ -11,6 +11,8 @@ internal static class Program
     {
         try
         {
+            if (args is ["--codex-taskbar", var childPid] && int.TryParse(childPid, out var id) && id > 0)
+                return CodexLaunch.SetTaskbarForRestart(id).GetAwaiter().GetResult() ? 0 : 1;
             if (args is ["--validate-data", var dataHome])
             {
                 PortableImport.Open(Path.GetFullPath(dataHome));

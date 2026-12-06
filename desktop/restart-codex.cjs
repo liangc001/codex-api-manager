@@ -1,4 +1,6 @@
 const { spawn } = require('node:child_process');
+const { existsSync } = require('node:fs');
+const path = require('node:path');
 
 const script = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -70,6 +72,7 @@ try {
   }
   if ($inputData.action -ne 'restart' -or $target.executable -ne $inputData.expectedExecutable) { throw 'Codex 安装位置发生变化，请重新点击重启。' }
   $proxy = $inputData.proxy
+  $taskbarPid = $null
   if ($proxy -and $proxy -notmatch '^http://127\.0\.0\.1:([1-9][0-9]{0,4})$') { throw 'Codex 代理地址无效。' }
   foreach ($item in $processes) {
     if ($item.ParentProcessId -notin $processes.ProcessId) {
@@ -97,6 +100,7 @@ try {
     $launch.Arguments = '--proxy-server=' + $proxy + ' --proxy-bypass-list="localhost;127.0.0.1;[::1]"'
     $child = [Diagnostics.Process]::Start($launch)
     if (-not $child) { throw 'Codex 未能重新启动。' }
+    if ($target.appId) { $taskbarPid = $child.Id }
     $child.Dispose()
   } elseif ($target.appId) {
     Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList ('shell:AppsFolder\' + $target.appId) -WindowStyle Hidden
@@ -106,7 +110,7 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(20)
   while ((@(Find-Processes $target.executable)).Count -eq 0 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
   if ((@(Find-Processes $target.executable)).Count -eq 0) { throw 'Codex 已关闭，但未能重新启动，请从开始菜单打开 Codex。' }
-  @{ restarted = $true } | ConvertTo-Json -Compress
+  @{ restarted = $true; taskbarPid = $taskbarPid } | ConvertTo-Json -Compress
 } catch {
   @{ error = $_.Exception.Message } | ConvertTo-Json -Compress
   exit 1
@@ -142,9 +146,27 @@ function restartInput(target, { proxy = null } = {}) {
   }
   return { action: 'restart', expectedExecutable: target.executable, proxy };
 }
+
+function repairTaskbar(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  const candidates = [
+    process.resourcesPath && path.join(process.resourcesPath, 'vpn', 'Switchboard.Vpn.exe'),
+    path.join(__dirname, '..', 'vpn', 'artifacts', 'broker', 'Switchboard.Vpn.exe'),
+  ];
+  const executable = candidates.find(file => file && existsSync(file));
+  if (!executable) return;
+  const child = spawn(executable, ['--codex-taskbar', String(pid)], { stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+}
+
 module.exports = {
   probe: () => run({ action: 'probe' }),
   installation: () => run({ action: 'installation' }),
-  restart: (target, options) => run(restartInput(target, options)),
+  async restart(target, options) {
+    const { taskbarPid, ...result } = await run(restartInput(target, options));
+    repairTaskbar(taskbarPid);
+    return result;
+  },
   restartInput,
 };

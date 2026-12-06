@@ -17,6 +17,7 @@ try {
   const appearance = () => page.locator('html').getAttribute('data-theme');
   assert.equal(await appearance(), 'light');
   await page.locator('#settings').click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-tab-general');
   await page.locator('#theme-select').selectOption('dark');
   assert.equal(await appearance(), 'dark');
   await page.keyboard.press('Escape');
@@ -112,7 +113,7 @@ try {
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   const order = await page.evaluate(() => document.querySelector('.current').compareDocumentPosition(document.querySelector('.monitor-section')) & Node.DOCUMENT_POSITION_FOLLOWING && document.querySelector('.monitor-section').compareDocumentPosition(document.querySelector('.list-section')) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(order, 'Monitor must appear between the current API and API list');
-  assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.eyebrow')).fontSize) >= 14));
+  assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.current .eyebrow')).fontSize) >= 14));
   await page.locator('#monitor-toggle').check();
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   await page.screenshot({ path: 'test-output/theme-dark-monitor-reminder.png', fullPage: true });

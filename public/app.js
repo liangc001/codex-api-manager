@@ -163,7 +163,7 @@ function notice(text, error = false) {
 async function load() {
   const generation = ++loadGeneration;
   const requestedClient = client;
-  const nextState = await api('state', { client: requestedClient });
+  const nextState = await api('state');
   if (requestedClient !== client || generation !== loadGeneration) return;
   state = nextState;
   const providerButton = $('open-global-provider');
@@ -706,6 +706,7 @@ function selectSettingsTab(name, focus = false) {
     if (selected && focus) tab.focus();
   }
   const vpnTab = name === 'vpn';
+  $('settings-dialog').querySelector('.settings-content').scrollTop = 0;
   $('save-settings').hidden = vpnTab;
   $('cancel-settings').textContent = vpnTab ? '关闭' : '取消';
   $('settings-dialog').dispatchEvent(new CustomEvent('settings-tab-change', { detail: name }));
@@ -732,7 +733,9 @@ $('settings').onclick = async () => {
       $('login-status-text').textContent = login.remembered ? '已记住此电脑' : '下次启动需输入密码';
       $('forget-login').disabled = !login.remembered;
     }
-    $('settings-dialog').showModal(); icons();
+    $('settings-dialog').showModal();
+    $('settings-tab-general').focus();
+    icons();
   } catch (e) { notice(e.message, true); }
 };
 $('forget-login').onclick = async () => {
@@ -985,5 +988,5 @@ async function pollUpdate() {
   try { renderUpdate(await api('update-status')); } catch {} finally { updatePollBusy = false; }
 }
 if (window.codexManager) { pollUpdate(); setInterval(pollUpdate, 1000); }
-else { $('check-update').closest('.update-control').hidden = true; $('auto-updates').closest('label').hidden = true; }
+else $('update-settings').hidden = true;
 icons(); load().catch(e => notice(e.message, true));

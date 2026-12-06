@@ -219,9 +219,9 @@
       <div class="dialog-actions"><button type="button" id="cancel-usage">取消</button><button type="submit" id="submit-usage" class="primary">刷新所选</button></div>
     </form>
   </dialog>
-  <dialog id="settings-dialog">
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
-      <div class="dialog-heading"><h2>设置</h2><button type="button" id="close-settings" class="icon" title="关闭"><i data-lucide="x"></i></button></div>
+      <div class="dialog-heading"><h2 id="settings-title">设置</h2><button type="button" id="close-settings" class="icon" title="关闭设置" aria-label="关闭设置"><i data-lucide="x"></i></button></div>
       <div class="settings-layout">
         <nav class="settings-nav" role="tablist" aria-label="设置分类">
           <button type="button" id="settings-tab-general" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-tab="general"><i data-lucide="sliders-horizontal"></i>外观与更新</button>
@@ -231,45 +231,75 @@
         </nav>
         <div class="settings-content">
           <section id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general">
-            <h3>外观与启动</h3>
-      <label class="setting-row">主题<select id="theme-select"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
-      <label class="setting-row" id="startup-interface-row">启动界面<select id="startup-interface"><option value="remember">记住上次</option><option value="simple">简洁版</option><option value="full">完整版</option></select></label>
-      <div id="startup-control" class="startup-control" hidden><label class="monitor-toggle"><input id="vpn-startup" type="checkbox" disabled><span>开机启动</span></label><label class="monitor-toggle"><input id="startup-connect-vpn" type="checkbox" disabled><span>同时连接 VPN</span></label><span id="startup-status" role="status">正在读取…</span><button id="startup-retry" type="button" class="plain" hidden>重试</button></div>
-      <details class="theme-unlock"><summary>隐藏主题</summary><div class="theme-unlock-controls"><input id="theme-password" type="password" autocomplete="off" placeholder="输入解锁口令" aria-label="隐藏主题口令"><button id="unlock-theme" type="button">解锁</button></div><p id="theme-unlock-status" role="status"></p></details>
-      <h3 class="settings-section-title">软件更新</h3>
-      <div class="update-control"><div><strong id="update-version">软件更新</strong><p id="update-status-text" role="status">检查 GitHub 发布版本</p></div><button id="check-update" type="button">检查更新</button></div>
-      <label class="monitor-toggle"><input id="auto-updates" type="checkbox"><span>自动检查更新</span></label>
-      <div id="login-control" class="update-control" hidden><div><strong>自动登录</strong><p id="login-status-text"></p></div><button id="forget-login" type="button">清除登录</button></div>
-
+            <div class="settings-group">
+              <h3>外观</h3>
+              <label class="setting-row">主题<select id="theme-select"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
+              <details class="theme-unlock settings-disclosure">
+                <summary>隐藏主题</summary>
+                <div class="theme-unlock-controls"><input id="theme-password" type="password" autocomplete="off" placeholder="输入解锁口令" aria-label="隐藏主题口令"><button id="unlock-theme" type="button">解锁</button></div>
+                <p id="theme-unlock-status" role="status"></p>
+              </details>
+            </div>
+            <div class="settings-group">
+              <h3>启动</h3>
+              <label class="setting-row" id="startup-interface-row">启动界面<select id="startup-interface"><option value="remember">记住上次</option><option value="simple">简洁版</option><option value="full">完整版</option></select></label>
+              <div id="startup-control" hidden>
+                <div class="setting-row">
+                  <div class="setting-copy"><label for="vpn-startup">开机启动</label><span id="startup-status" role="status">正在读取…</span></div>
+                  <div class="setting-actions"><button id="startup-retry" type="button" class="plain" hidden>重试</button><input id="vpn-startup" type="checkbox" aria-describedby="startup-status" disabled></div>
+                </div>
+                <label class="setting-row">开机时连接 VPN<input id="startup-connect-vpn" type="checkbox" disabled></label>
+              </div>
+            </div>
+            <div class="settings-group" id="update-settings">
+              <h3>软件更新</h3>
+              <div class="setting-row">
+                <div class="setting-copy"><strong id="update-version">当前版本</strong><p id="update-status-text" role="status"></p></div>
+                <button id="check-update" type="button"><i data-lucide="refresh-cw"></i>检查更新</button>
+              </div>
+              <label class="setting-row">自动检查更新<input id="auto-updates" type="checkbox"></label>
+            </div>
+            <div class="settings-group" id="login-control" hidden>
+              <h3>登录</h3>
+              <div class="setting-row"><div class="setting-copy"><strong>自动登录</strong><p id="login-status-text"></p></div><button id="forget-login" type="button">清除登录</button></div>
+            </div>
           </section>
           <section id="settings-panel-data" role="tabpanel" aria-labelledby="settings-tab-data" hidden>
-            <h3>数据存储</h3>
-      <label>数据目录<div class="path-control"><input id="data-path" readonly><button type="button" data-open-dir="data" class="icon" title="打开数据目录（包含密钥）"><i data-lucide="folder-open"></i></button></div></label>
-      <h3 class="settings-section-title">日志</h3>
-      <div class="log-controls"><label class="monitor-toggle"><input id="logging-enabled" type="checkbox"><span>保存日志</span></label><div><button type="button" data-open-dir="logs" class="icon" title="打开日志" aria-label="打开日志"><i data-lucide="folder-open"></i></button><button type="button" id="clear-logs" class="icon" title="清空日志" aria-label="清空日志"><i data-lucide="trash-2"></i></button></div></div>
-      <label class="setting-row">保留时间<select id="retention-days"><option value="7">7 天</option><option value="30">30 天</option><option value="90">90 天</option></select></label>
-      <details id="storage-details" class="options"><summary>文件位置</summary><div class="options-body">
-      <div class="storage-path"><span>日志</span><div><code id="log-path"></code></div></div>
-      <div class="storage-path"><span>设置文件</span><div><code id="settings-path"></code><button type="button" data-open-dir="settings" class="icon" title="打开设置目录"><i data-lucide="folder-open"></i></button></div></div>
-      <div class="storage-path"><span id="client-config-label">Codex 配置目录</span><div><code id="codex-path"></code><button type="button" data-open-dir="config" class="icon" title="打开 Codex 配置目录"><i data-lucide="folder-open"></i></button></div></div>
-      <div class="storage-path"><span>缓存</span><div><code id="cache-path"></code><button type="button" data-open-dir="cache" class="icon" title="打开缓存目录"><i data-lucide="folder-open"></i></button></div></div>
-      </div></details>
-
+            <div class="settings-group">
+              <h3>数据存储</h3>
+              <div class="setting-path">
+                <label for="data-path">数据目录</label>
+                <div class="path-control"><input id="data-path" readonly><button type="button" data-open-dir="data" class="icon" title="打开数据目录（包含密钥）" aria-label="打开数据目录"><i data-lucide="folder-open"></i></button></div>
+              </div>
+              <details id="storage-details" class="options settings-disclosure">
+                <summary>更多文件位置</summary>
+                <div class="options-body">
+                  <div class="storage-path"><span>日志</span><div><code id="log-path"></code></div></div>
+                  <div class="storage-path"><span>设置文件</span><div><code id="settings-path"></code><button type="button" data-open-dir="settings" class="icon" title="打开设置目录" aria-label="打开设置目录"><i data-lucide="folder-open"></i></button></div></div>
+                  <div class="storage-path"><span id="client-config-label">Codex 配置目录</span><div><code id="codex-path"></code><button type="button" data-open-dir="config" class="icon" title="打开 Codex 配置目录"><i data-lucide="folder-open"></i></button></div></div>
+                  <div class="storage-path"><span>缓存</span><div><code id="cache-path"></code><button type="button" data-open-dir="cache" class="icon" title="打开缓存目录" aria-label="打开缓存目录"><i data-lucide="folder-open"></i></button></div></div>
+                </div>
+              </details>
+            </div>
+            <div class="settings-group">
+              <h3>日志</h3>
+              <label class="setting-row">保存日志<input id="logging-enabled" type="checkbox"></label>
+              <label class="setting-row">保留时间<select id="retention-days"><option value="7">7 天</option><option value="30">30 天</option><option value="90">90 天</option></select></label>
+              <div class="setting-row"><span>管理日志</span><div class="setting-actions"><button type="button" data-open-dir="logs" class="icon" title="打开日志" aria-label="打开日志"><i data-lucide="folder-open"></i></button><button type="button" id="clear-logs" class="icon" title="清空日志" aria-label="清空日志"><i data-lucide="trash-2"></i></button></div></div>
+            </div>
           </section>
           <section id="settings-panel-support" role="tabpanel" aria-labelledby="settings-tab-support" hidden>
-            <h3>问题排查</h3>
-      <div class="diagnostic-control"><div class="support-label"><span class="support-icon"><i data-lucide="file-text"></i></span><div><strong>诊断文件</strong><p>排查运行问题，不含 Key 或对话</p></div></div><button id="export-diagnostics" type="button"><i data-lucide="file-down"></i>导出诊断</button></div>
-
-
+            <div class="settings-group">
+              <h3>诊断</h3>
+              <div class="setting-row"><div class="setting-copy"><strong>诊断文件</strong><p>不含 API Key 或对话内容</p></div><button id="export-diagnostics" type="button"><i data-lucide="file-down"></i>导出诊断</button></div>
+            </div>
           </section>
           <section id="settings-panel-vpn" role="tabpanel" aria-labelledby="settings-tab-vpn" hidden>
-            <div id="vpn-preferences">
+            <div id="vpn-preferences" class="settings-group">
               <h3>连接选项</h3>
-              <div class="vpn-settings">
-                <label><input id="vpn-auto-recover" type="checkbox">断线后自动重连</label>
-                <label><input id="vpn-auto-connect" type="checkbox">打开切换台时连接</label>
-              </div>
-              <details class="options" id="vpn-history-panel"><summary>线路导入与排查</summary>
+              <label class="setting-row">断线后自动重连<input id="vpn-auto-recover" type="checkbox"></label>
+              <label class="setting-row">打开切换台时连接<input id="vpn-auto-connect" type="checkbox"></label>
+              <details class="options settings-disclosure" id="vpn-history-panel"><summary>线路导入与排查</summary>
                 <div class="vpn-buttons">
                   <button id="vpn-update-researchlab" type="button"><i data-lucide="download"></i>更新 ResearchLab</button>
                   <button id="vpn-import-v2ray" type="button"><i data-lucide="folder-input"></i>重新导入 v2rayN</button>
