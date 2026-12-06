@@ -3,16 +3,20 @@ body[data-client="agy"] :is(.current, .monitor-section, .list-section, #auto-rep
 #agy-workspace[hidden], #agy-workspace [hidden], #simple-agy-cancel[hidden] { display: none !important; }
 body:not([data-client="agy"]) #agy-workspace, body[data-interface="simple"] #agy-workspace { display: none !important; }
 .agy-current { display: flex; align-items: center; gap: 20px; justify-content: space-between; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface, white); margin: 4px 0 24px; }
+.agy-current { margin-bottom: 16px; border-left: 3px solid var(--accent); }
+.agy-current-actions { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+.agy-current-actions button { min-height: 38px; font-size: var(--font-body, 13px); }
 .agy-current-copy { display: grid; gap: 7px; min-width: 0; }
 .agy-current-copy strong { font-size: 20px; font-weight: 600; color: var(--ink); letter-spacing: -.35px; overflow-wrap: anywhere; }
 #agy-current-note { color: var(--muted); font-size: var(--font-caption, 12px); }
 .agy-list-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.agy-list-heading { margin-top: 26px; }
 .agy-list-heading h2 { margin: 0; font-size: var(--font-section, 14px); }
 #agy-count { color: var(--muted); margin-left: 5px; font-weight: 400; }
 .agy-list-heading > div, .agy-account-actions { display: flex; align-items: center; gap: 6px; }
 .agy-list-heading button { font-size: var(--font-caption, 12px); }
 .agy-accounts { display: grid; gap: 10px; }
-.agy-account { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, white); }
+.agy-account { display: flex; align-items: center; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, white); }
 .agy-account.is-active { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 3%, var(--surface, white)); }
 .agy-avatar { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface, white)); font-size: 17px; font-weight: 600; }
 .agy-account-identity { flex: 1; min-width: 0; }
@@ -22,6 +26,55 @@ body:not([data-client="agy"]) #agy-workspace, body[data-interface="simple"] #agy
 .agy-active { color: var(--accent); font-size: 11px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); padding: 1px 6px; border-radius: 4px; }
 .agy-account-actions > button { min-height: 32px; font-size: var(--font-caption, 12px); }
 .agy-switch { color: var(--accent); }
+.agy-switch { min-width: 76px; justify-content: center; }
+.agy-switch:disabled { color: var(--muted); background: transparent; border-color: transparent; opacity: 1; }
+.agy-account-quota { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--font-caption, 12px); color: var(--muted); margin-top: 9px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.agy-account-quota-time { font-size: 11px; }
+.agy-more { position: relative; flex-shrink: 0; }
+.agy-more > summary { display: grid; place-items: center; width: 32px; height: 34px; border-radius: 6px; color: var(--muted); cursor: pointer; list-style: none; }
+.agy-more > summary::-webkit-details-marker { display: none; }
+.agy-more > summary .lucide { width: 18px; height: 18px; }
+.agy-more > summary:hover, .agy-more[open] > summary { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.agy-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.agy-more-items { display: grid; position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; min-width: 132px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface, white); box-shadow: 0 8px 24px #0002; }
+.agy-more-items button { justify-content: flex-start; border: 0; background: transparent; padding: 9px 10px; gap: 9px; height: auto; width: auto; box-shadow: none; border-radius: 5px; font-size: var(--font-body, 13px); }
+.agy-more-items button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.agy-more-items button:last-child { color: var(--red); }
+.agy-search { display: flex; flex-direction: row; align-items: center; gap: 7px; margin: 0; border: 1px solid var(--line); border-radius: 7px; padding: 0 9px; background: var(--surface, white); }
+.agy-search:focus-within { border-color: var(--accent); }
+.agy-search > .lucide { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+.agy-search input { border: 0; box-shadow: none; outline: none; height: 33px; max-width: 160px; min-width: 0; font-size: var(--font-caption, 12px); background: transparent; padding: 6px 0; }
+.agy-search input:focus { outline: none; box-shadow: none; background: transparent; }
+.agy-no-match { text-align: center; padding: 24px; color: var(--muted); font-size: var(--font-body, 13px); }
+.agy-quota-panel { padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface, white); }
+.agy-quota-heading, .agy-quota-actions { display: flex; align-items: center; gap: 12px; }
+.agy-quota-heading { justify-content: space-between; flex-wrap: wrap; }
+.agy-quota-heading h2 { margin: 0 0 4px; font-size: var(--font-section, 14px); font-weight: 600; }
+.agy-quota-heading > div > span { color: var(--muted); font-size: var(--font-caption, 12px); }
+.agy-quota-actions { flex-wrap: wrap; gap: 8px; }
+.agy-quota-actions button { min-height: 34px; font-size: var(--font-caption, 12px); }
+#agy-quota-progress { color: var(--muted); font-size: var(--font-caption, 12px); }
+.agy-quota-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px; margin-top: 20px; }
+.agy-quota-group { min-width: 0; }
+.agy-quota-group h3 { margin: 0 0 16px; color: var(--muted); font-size: var(--font-caption, 12px); font-weight: 500; overflow-wrap: anywhere; }
+.agy-quota-bucket + .agy-quota-bucket { margin-top: 18px; }
+.agy-quota-label { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-size: var(--font-body, 13px); }
+.agy-quota-label > span { overflow-wrap: anywhere; }
+.agy-quota-label strong { font-size: 18px; font-weight: 600; letter-spacing: -.4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agy-quota-meter { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 15%, transparent); margin-top: 9px; overflow: hidden; }
+.agy-quota-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.agy-quota-bucket[data-level="low"] .agy-quota-meter > span { background: var(--red); }
+.agy-quota-bucket[data-level="low"] .agy-quota-label strong { color: var(--red); }
+.agy-quota-bucket[data-level="unknown"] .agy-quota-label strong { font-size: var(--font-body, 13px); font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.agy-quota-bucket[data-level="medium"] .agy-quota-meter > span { background: #be892d; }
+.agy-quota-bucket[data-stale="true"] .agy-quota-meter > span { opacity: .5; }
+.agy-quota-reset { display: block; margin-top: 7px; color: var(--muted); font-size: var(--font-caption, 12px); line-height: 1.5; }
+.agy-quota-empty { grid-column: 1 / -1; margin: 0; padding: 12px 0 5px; color: var(--muted); font-size: var(--font-body, 13px); }
+.agy-quota-error { margin: 12px 0 0; color: var(--red); font-size: var(--font-body, 13px); overflow-wrap: anywhere; }
+.simple-agy-quota { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 9px 0; }
+.simple-agy-quota > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.simple-agy-quota > button { padding: 2px 0; font-size: 12px; flex-shrink: 0; }
+body:not([data-client="agy"]) .simple-agy-quota, .simple-agy-quota[hidden], .simple-agy-quota [hidden] { display: none !important; }
 .agy-account-actions > .icon { color: var(--muted); box-shadow: none; border-color: transparent; background: transparent; }
 .agy-login-status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, var(--surface, white)); font-size: var(--font-body, 13px); margin-bottom: 14px; }
 .agy-login-status > span { flex: 1; overflow-wrap: anywhere; }
@@ -38,6 +91,12 @@ body:not([data-client="agy"]) #agy-workspace, body[data-interface="simple"] #agy
   .client-switcher { gap: 1px; } .client-switcher > button { padding-inline: 8px; gap: 5px; font-size: 12px; }
   .agy-current { padding: 16px; align-items: flex-start; flex-direction: column; gap: 14px; }
   .agy-current-copy strong { font-size: 18px; }
+  .agy-current-actions { width: 100%; }
+  .agy-current-actions > .primary { flex: 1; justify-content: center; }
+  .agy-quota-panel { padding: 16px; }
+  .agy-quota-content { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .agy-quota-group + .agy-quota-group { border-top: 1px solid var(--line); padding-top: 18px; }
+  .agy-quota-actions { gap: 6px; }
   .agy-account { padding: 14px; gap: 10px; flex-wrap: wrap; }
   .agy-account-identity { flex-basis: calc(100% - 50px); }
   .agy-account-actions { width: 100%; padding-left: 48px; }

@@ -42,6 +42,7 @@
         <div class="simple-select-row"><select id="simple-api" aria-label="选择 API"></select><button id="simple-start" type="button" class="primary"><span>启动</span></button></div>
         <span id="simple-connection" class="simple-connection" hidden>未配置</span>
         <p id="simple-api-meta" class="simple-api-meta"></p>
+        <div id="simple-agy-quota" class="simple-agy-quota" hidden><span id="simple-agy-quota-text"></span><button id="simple-agy-refresh" type="button" class="plain">刷新额度</button><button id="simple-agy-quota-cancel" type="button" class="plain" hidden>取消</button></div>
         <p id="simple-feedback" role="status" hidden></p>
         <button id="simple-agy-cancel" type="button" class="plain" hidden>取消登录</button>
       </div>
@@ -115,12 +116,18 @@
     <section id="agy-workspace" aria-label="agy Google 账号" hidden>
       <div class="agy-current">
         <div class="agy-current-copy"><span class="eyebrow">当前 Google 账号</span><strong id="agy-current-email">尚未登录</strong><span id="agy-current-note">自动连接专用代理后启动 agy</span></div>
-        <button id="agy-open" type="button"><i data-lucide="terminal"></i><span>启动 agy</span></button>
+        <div class="agy-current-actions"><button id="agy-save-current" type="button"><i data-lucide="download"></i>保存当前登录</button><button id="agy-open" type="button" class="primary"><i data-lucide="terminal"></i><span>启动 agy</span></button></div>
       </div>
-      <div class="agy-list-heading"><h2>Google 账号 <span id="agy-count">0</span></h2><div><button id="agy-save-current" type="button"><i data-lucide="download"></i>保存当前登录</button><button id="agy-undo" type="button" class="icon" title="撤销账号切换" aria-label="撤销账号切换"><i data-lucide="undo-2"></i></button></div></div>
       <div id="agy-login-status" class="agy-login-status" role="status" hidden><i data-lucide="log-in"></i><span id="agy-login-message"></span><button id="agy-cancel-login" type="button" class="plain">取消</button></div>
       <p id="agy-message" class="notice" role="status" hidden></p>
+      <section class="agy-quota-panel" aria-labelledby="agy-quota-title">
+        <div class="agy-quota-heading"><div><h2 id="agy-quota-title">剩余额度</h2><span id="agy-quota-updated">当前账号 · 官方额度</span></div><div class="agy-quota-actions"><span id="agy-quota-progress" role="status" hidden></span><button id="agy-refresh-quota" type="button"><i data-lucide="refresh-cw"></i><span>刷新额度</span></button><button id="agy-cancel-quota" type="button" class="plain" hidden>取消</button></div></div>
+        <p id="agy-quota-error" class="agy-quota-error" role="status" hidden></p>
+        <div id="agy-quota-content" class="agy-quota-content"></div>
+      </section>
+      <div class="agy-list-heading"><h2>已保存账号 <span id="agy-count">0</span></h2><div><label class="agy-search"><i data-lucide="search"></i><input id="agy-search" type="search" placeholder="搜索账号" aria-label="搜索 Google 账号" autocomplete="off"></label><button id="agy-undo" type="button" class="icon" title="撤销账号切换" aria-label="撤销账号切换"><i data-lucide="undo-2"></i></button></div></div>
       <div id="agy-accounts" class="agy-accounts"></div>
+      <p id="agy-no-match" class="agy-no-match" hidden>没有匹配的账号</p>
       <div id="agy-empty" class="empty-state"><i data-lucide="user-round-plus"></i><p>添加你的第一个 Google 账号</p><button id="agy-add-empty" type="button" class="primary">添加账号</button></div>
       <div id="agy-install" class="agy-install" hidden><span>未检测到 agy</span><button id="agy-install-guide" type="button" class="plain">官方安装说明<i data-lucide="arrow-up-right"></i></button></div>
     </section>

@@ -53,8 +53,8 @@ function runningFrom(rows, excluded = []) {
 }
 
 class AgyCli {
-  constructor({ root, home, accounts, proxy, environment = process.env, launch = openWindowsConsole, processes = processSnapshot }) {
-    Object.assign(this, { root, home, accounts, proxy, environment, launch, processes });
+  constructor({ root, home, accounts, proxy, environment = process.env, launch = openWindowsConsole, processes = processSnapshot, execute = run }) {
+    Object.assign(this, { root, home, accounts, proxy, environment, launch, processes, execute });
     this.pending = null; this.completed = null; this.note = '';
   }
   async executable() {
@@ -96,6 +96,24 @@ class AgyCli {
   async supportsLogin(file) {
     const help = await run(file, ['acp', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 32000 });
     return /--login\s+Log in with Google interactively, then exit/.test(help.stdout + help.stderr);
+  }
+  async usage({ signal, onReady } = {}) {
+    const file = await this.requireInstallation();
+    const proxy = await this.proxy(signal);
+    signal?.throwIfAborted(); onReady?.();
+    let result, closed;
+    try {
+      const operation = this.execute(file, ['usage', '--json'], { cwd: this.home, env: agyEnvironment(this.environment, proxy),
+        windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024, signal });
+      if (operation.child) closed = new Promise(resolve => operation.child.once('close', resolve));
+      result = await operation;
+    } catch (error) {
+      if (signal?.aborted) throw new Error('已取消额度查询。');
+      if (error.killed) throw new Error('额度查询超时，请检查 agy 专用代理后重试。');
+      throw new Error('额度查询失败，请检查 agy 登录和专用代理。');
+    } finally { await closed; } // An abort error can precede process close; do not unlock switching early.
+    try { return JSON.parse(result.stdout.replace(/^\uFEFF/, '')); }
+    catch { throw new Error('agy 未返回额度数据，请更新 agy 后重试。'); }
   }
   async beginLogin(name) {
     if (this.pending || this.accounts.pending) throw new Error('请先完成或取消当前账号操作。');

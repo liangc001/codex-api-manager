@@ -3,17 +3,105 @@
   let working = false, polling = false, accountState, selectedId, editing, launching = false, canceling = false;
   let feedback = '', feedbackError = false;
   let feedbackTimer;
+  let quotaWorking = false, quotaCanceling = false, listSignature = '';
   const request = (route, data) => api(route, { ...data, client: 'agy' });
   const text = (id, value) => { $(id).textContent = value; $(id).hidden = !value; };
+  const percent = value => value == null ? '未提供' : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value * 100) + '%';
+  const time = value => new Date(value).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const quotaWindow = value => ({ '5h': '5 小时', 'pt5h': '5 小时', five_hour: '5 小时', weekly: '每周', week: '每周', '7d': '7 天',
+    daily: '每日', day: '每日', '24h': '24 小时', monthly: '每月', month: '每月' })[String(value).toLowerCase()] || '';
+  function quotaSummary(quota) {
+    return (quota?.groups || []).slice(0, 2).map(group => {
+      const known = group.buckets.filter(bucket => bucket.remaining != null);
+      const bucket = known.reduce((lowest, item) => !lowest || item.remaining < lowest.remaining ? item : lowest, null) || group.buckets[0];
+      return bucket ? bucket.name + ' ' + percent(bucket.remaining) : '';
+    }).filter(Boolean).join(' · ');
+  }
+  function renderQuota(value) {
+    const status = value.quotaState || {}, querying = quotaWorking || status.busy;
+    $('agy-refresh-quota').disabled = querying || working || !!value.login?.canCancel || !status.canRefresh || value.installed === false;
+    $('agy-cancel-quota').hidden = !querying; $('agy-cancel-quota').disabled = quotaCanceling;
+    text('agy-quota-progress', querying ? status.phase === 'fetching' ? '查询中…' : '准备连接…' : '');
+    text('agy-quota-error', status.error || '');
+    const quota = value.currentQuota;
+    $('agy-quota-updated').textContent = quota ? (quota.stale ? '待刷新 · ' : '更新于 ') + time(quota.checkedAt) : '当前账号 · 官方额度';
+    const content = $('agy-quota-content');
+    const signature = JSON.stringify(quota);
+    if (content.dataset.signature === signature) return;
+    content.dataset.signature = signature; content.replaceChildren();
+    if (!quota?.groups?.length) {
+      content.append(el('p', 'agy-quota-empty', quota ? '官方暂未提供额度明细' : value.hasCurrent ? '刷新查看剩余比例与恢复时间' : '登录后查看可用额度'));
+      return;
+    }
+    for (const group of quota.groups) {
+      const section = el('section', 'agy-quota-group'); section.append(el('h3', '', group.name));
+      for (const bucket of group.buckets) {
+        const row = el('div', 'agy-quota-bucket');
+        row.dataset.level = bucket.remaining == null ? 'unknown' : bucket.remaining <= .1 ? 'low' : bucket.remaining <= .25 ? 'medium' : 'normal';
+        row.dataset.stale = String(quota.stale);
+        const heading = el('div', 'agy-quota-label'); heading.append(el('span', '', bucket.name), el('strong', '', percent(bucket.remaining)));
+        const meter = el('div', 'agy-quota-meter');
+        if (bucket.remaining != null) {
+          meter.setAttribute('role', 'meter'); meter.setAttribute('aria-label', bucket.name + '剩余额度');
+          meter.setAttribute('aria-valuemin', '0'); meter.setAttribute('aria-valuemax', '100'); meter.setAttribute('aria-valuenow', String(bucket.remaining * 100));
+          const fill = el('span'); fill.style.width = String(bucket.remaining * 100) + '%'; meter.append(fill);
+        } else meter.setAttribute('aria-label', bucket.name + '额度未提供');
+        const reset = bucket.resetAt ? Date.parse(bucket.resetAt) <= Date.now() ? '恢复时间已到，刷新确认' : time(bucket.resetAt) + ' 恢复' : '恢复时间未提供';
+        const period = quotaWindow(bucket.window);
+        row.append(heading, meter, el('span', 'agy-quota-reset', (period ? period + ' · ' : '') + reset)); section.append(row);
+      }
+      content.append(section);
+    }
+  }
+  function renderAccounts(value, locked) {
+    const search = $('agy-search').value.trim().toLowerCase();
+    const signature = JSON.stringify([value.accounts, locked, search]);
+    if (listSignature === signature) return;
+    listSignature = signature;
+    const list = $('agy-accounts'); list.replaceChildren();
+    const visible = value.accounts.filter(account => (account.name + ' ' + account.email).toLowerCase().includes(search));
+    $('agy-no-match').hidden = !value.accounts.length || !!visible.length;
+    for (const account of visible) {
+      const row = el('article', 'agy-account'); row.dataset.id = account.id;
+      row.classList.toggle('is-active', account.active);
+      const avatar = el('span', 'agy-avatar', account.email.slice(0, 1).toUpperCase()); avatar.setAttribute('aria-hidden', 'true');
+      const identity = el('div', 'agy-account-identity'), title = el('div', 'agy-account-title');
+      title.append(el('strong', '', account.name));
+      if (account.active) title.append(el('span', 'agy-active', '当前'));
+      identity.append(title);
+      if (account.name !== account.email) identity.append(el('span', 'agy-account-email', account.email));
+      const summary = el('div', 'agy-account-quota');
+      if (account.quota) {
+        summary.append(el('span', '', quotaSummary(account.quota) || '官方未提供额度明细'));
+        const stamp = el('span', 'agy-account-quota-time', '上次查询 ' + time(account.quota.checkedAt));
+        if (account.quota.stale || !account.active) stamp.classList.add('is-stale');
+        summary.append(stamp);
+      } else summary.append(el('span', '', account.active ? '点击上方刷新额度' : '切换后可查询额度'));
+      identity.append(summary);
+      const controls = el('div', 'agy-account-actions');
+      const use = button('arrow-right-left', '切换到 ' + account.name, () => perform('agy-switch', { id: account.id }, '已切换，打开新的 agy 即可使用'), account.active ? '使用中' : '切换', 'agy-switch');
+      use.disabled = locked || account.active;
+      const menu = el('details', 'agy-more'), toggle = el('summary');
+      toggle.setAttribute('aria-label', account.name + '的更多操作'); toggle.title = '更多操作'; toggle.append(icon('ellipsis'));
+      const items = el('div', 'agy-more-items');
+      const rename = button('pencil', '重命名 ' + account.name, () => { menu.open = false; renameAccount(account); }, '重命名');
+      const remove = button('trash-2', '移除 ' + account.name, () => { menu.open = false; removeAccount(account); }, '移除');
+      rename.disabled = remove.disabled = locked;
+      menu.append(toggle, items); items.append(rename, remove);
+      menu.ontoggle = () => { if (menu.open) document.querySelectorAll('.agy-more[open]').forEach(other => { if (other !== menu) other.open = false; }); };
+      controls.append(use, menu); row.append(avatar, identity, controls); list.append(row);
+    }
+  }
   function render(value) {
     if (!value?.accounts) return;
     accountState = value;
-    const locked = working || !!value.login?.canCancel;
+    const locked = working || quotaWorking || !!value.quotaState?.busy || !!value.login?.canCancel;
     $('agy-workspace').hidden = false;
     $('agy-current-email').textContent = value.currentEmail || '尚未登录';
-    $('agy-current-note').textContent = value.currentEmail && !value.currentSaved ? '当前登录尚未保存' : '自动连接专用代理后启动 agy';
+    $('agy-current-note').textContent = value.currentEmail ? value.currentSaved ? 'Google 登录 · 已保存' : 'Google 登录 · 尚未保存' : '添加或保存一个 Google 账号';
     $('agy-open').disabled = locked || !value.hasCurrent || value.installed === false;
     $('agy-save-current').disabled = locked || !value.canSaveCurrent;
+    $('agy-save-current').hidden = !value.hasCurrent || value.currentSaved;
     $('agy-undo').disabled = locked || !value.canRestore;
     $('agy-count').textContent = value.accounts.length;
     $('agy-empty').hidden = !!value.accounts.length;
@@ -25,58 +113,58 @@
     $('agy-cancel-login').hidden = !login.canCancel;
     $('agy-cancel-login').disabled = canceling;
     $('agy-cancel-login').textContent = login.recovery ? '恢复原登录' : '取消';
-    $('agy-add-empty').disabled = working || !!login.canCancel;
-    $('add').disabled = working || !!login.canCancel;
+    $('agy-add-empty').disabled = locked;
+    $('add').disabled = locked;
     const message = feedback || value.configError || (value.conflicts?.length ? '检测到其他认证环境变量；从这里打开的终端会使用选定 Google 账号。' : '');
     text('agy-message', message);
     $('agy-message').classList.toggle('error', feedbackError || !!value.configError);
-    const list = $('agy-accounts'); list.replaceChildren();
-    for (const account of value.accounts) {
-      const row = el('article', 'agy-account'); row.dataset.id = account.id;
-      row.classList.toggle('is-active', account.active);
-      const avatar = el('span', 'agy-avatar', account.email.slice(0, 1).toUpperCase()); avatar.setAttribute('aria-hidden', 'true');
-      const identity = el('div', 'agy-account-identity'), title = el('div', 'agy-account-title');
-      title.append(el('strong', '', account.name));
-      if (account.active) title.append(el('span', 'agy-active', '当前'));
-      identity.append(title);
-      if (account.name !== account.email) identity.append(el('span', 'agy-account-email', account.email));
-      const controls = el('div', 'agy-account-actions');
-      const use = button('arrow-right-left', '切换到 ' + account.name, () => perform('agy-switch', { id: account.id }, '已切换，打开新的 agy 即可使用'), account.active ? '已选用' : '切换', 'agy-switch');
-      use.disabled = locked || account.active;
-      const rename = button('pencil', '重命名 ' + account.name, () => renameAccount(account));
-      const remove = button('trash-2', '移除 ' + account.name, () => removeAccount(account));
-      rename.disabled = remove.disabled = locked;
-      controls.append(use, rename, remove); row.append(avatar, identity, controls); list.append(row);
-    }
+    renderQuota(value); renderAccounts(value, locked);
     renderSimple(value); icons();
   }
   function renderSimple(value) {
     if (!isAgy() || !value?.accounts) return;
     accountState = value;
     const select = $('simple-api'), accounts = value.accounts, active = accounts.find(item => item.active);
+    const hasUnlisted = value.hasCurrent && !value.currentSaved;
     const prior = select.dataset.client === 'agy' ? select.value : selectedId;
-    select.replaceChildren(...accounts.map(item => new Option(item.name === item.email ? item.email : item.name + ' · ' + item.email, item.id)));
-    if (!accounts.length) select.append(new Option(value.hasCurrent ? '当前登录 · ' + value.currentEmail : '先添加一个 Google 账号', value.hasCurrent ? 'current' : ''));
-    select.value = accounts.some(item => item.id === prior) ? prior : active?.id || accounts[0]?.id || (value.hasCurrent ? 'current' : '');
+    const optionsSignature = JSON.stringify([accounts.map(({ id, name, email }) => ({ id, name, email })), value.hasCurrent, value.currentEmail]);
+    if (select.dataset.client !== 'agy' || select.dataset.agyOptions !== optionsSignature) {
+      select.replaceChildren(...accounts.map(item => new Option(item.name === item.email ? item.email : item.name + ' · ' + item.email, item.id)));
+      if (hasUnlisted) select.prepend(new Option('当前登录 · ' + value.currentEmail, 'current'));
+      if (!accounts.length && !hasUnlisted) select.append(new Option('先添加一个 Google 账号', ''));
+      select.dataset.agyOptions = optionsSignature;
+    }
+    select.value = accounts.some(item => item.id === prior) || (prior === 'current' && hasUnlisted) ? prior : active?.id || (hasUnlisted ? 'current' : accounts[0]?.id || '');
     select.dataset.client = 'agy'; select.setAttribute('aria-label', '选择 Google 账号');
     selectedId = select.value;
     $('simple-workspace').dataset.empty = accounts.length ? 'no' : 'yes';
     $('simple-connection').textContent = value.currentEmail || '尚未登录';
     $('simple-api-meta').textContent = 'Google 账号登录';
-    select.disabled = working || !!value.login?.canCancel;
-    $('simple-start').disabled = working || !!value.login?.canCancel || !selectedId || value.installed === false;
+    const locked = working || quotaWorking || !!value.quotaState?.busy || !!value.login?.canCancel;
+    select.disabled = locked;
+    $('simple-start').disabled = locked || !selectedId || value.installed === false;
     $('simple-start').querySelector('span').textContent = working ? '处理中…' : '启动';
     $('simple-start').title = '使用此 Google 账号打开 agy';
-    $('simple-add').disabled = working || !!value.login?.canCancel;
+    $('simple-add').disabled = locked;
+    const selected = accounts.find(account => account.id === selectedId);
+    const quota = selected?.active || selectedId === 'current' ? value.currentQuota : selected?.quota;
+    $('simple-agy-quota').hidden = false;
+    $('simple-agy-quota-text').textContent = (quota && (quota.stale || (selected && !selected.active)) ? '上次查询 · ' : '') +
+      (quotaSummary(quota) || (selected && !selected.active ? '切换后可查询额度' : '查看剩余额度'));
+    $('simple-agy-quota-text').title = quota ? '上次查询 ' + time(quota.checkedAt) : '';
+    $('simple-agy-refresh').disabled = locked || !(selected?.active || selectedId === 'current') || !value.quotaState?.canRefresh || value.installed === false;
+    $('simple-agy-quota-cancel').hidden = !quotaWorking && !value.quotaState?.busy;
+    $('simple-agy-quota-cancel').disabled = quotaCanceling;
     $('simple-agy-cancel').hidden = !value.login?.canCancel && !(working && launching);
     $('simple-agy-cancel').disabled = canceling;
     $('simple-agy-cancel').textContent = value.login?.recovery ? '恢复原登录' : '取消';
-    const message = working && launching ? '正在准备 agy 专用代理…' : feedback || value.login?.message || value.configError || (value.installed === false ? '请先安装 agy' : '');
+    const message = working && launching ? '正在准备 agy 专用代理…' : quotaWorking || value.quotaState?.busy ? '正在查询额度…' :
+      feedback || value.login?.message || value.quotaState?.error || value.configError || (value.installed === false ? '请先安装 agy' : '');
     text('simple-feedback', message);
-    $('simple-feedback').classList.toggle('is-error', feedbackError || !!value.configError);
+    $('simple-feedback').classList.toggle('is-error', feedbackError || !!value.configError || !!value.quotaState?.error);
   }
   async function perform(route, data, success = '') {
-    if (working || busy) return;
+    if (working || busy || quotaWorking || accountState?.quotaState?.busy) return;
     clearTimeout(feedbackTimer);
     working = true; feedback = ''; feedbackError = false;
     launching = ['agy-login', 'open-agy-cli'].includes(route);
@@ -117,6 +205,23 @@
   };
   $('agy-close-name').onclick = $('agy-cancel-name').onclick = () => $('agy-name-dialog').close();
   const login = () => perform('agy-login');
+  $('agy-search').oninput = () => { if (accountState) renderAccounts(accountState, working || quotaWorking || !!accountState.quotaState?.busy || !!accountState.login?.canCancel); icons(); };
+  document.addEventListener('click', event => { if (!event.target.closest('.agy-more')) document.querySelectorAll('.agy-more[open]').forEach(menu => { menu.open = false; }); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') document.querySelectorAll('.agy-more[open]').forEach(menu => { menu.open = false; menu.querySelector('summary').focus(); }); });
+  $('agy-refresh-quota').onclick = $('simple-agy-refresh').onclick = async () => {
+    if (quotaWorking || working || accountState?.quotaState?.busy) return;
+    quotaWorking = true; if (accountState) render(accountState);
+    try { await request('agy-refresh-quota'); }
+    catch (error) { if (isAgy()) text('agy-quota-error', error.message); }
+    finally { quotaWorking = false; if (isAgy()) await load().catch(error => notice(error.message, true)); }
+  };
+  $('agy-cancel-quota').onclick = $('simple-agy-quota-cancel').onclick = async () => {
+    if (quotaCanceling) return;
+    quotaCanceling = true; if (accountState && isAgy()) render(accountState);
+    try { await request('agy-cancel-quota'); }
+    catch (error) { if (isAgy()) text('agy-quota-error', error.message); }
+    finally { quotaCanceling = false; if (isAgy()) await load().catch(error => notice(error.message, true)); }
+  };
   $('agy-add-empty').onclick = login;
   $('agy-save-current').onclick = () => perform('agy-save-current', {}, '当前 Google 登录已保存');
   $('agy-open').onclick = () => perform('open-agy-cli', {}, '已打开 agy');
@@ -139,6 +244,7 @@
   } };
   window.addEventListener('manager-state', () => {
     $('agy-workspace').hidden = !isAgy();
+    $('simple-agy-quota').hidden = !isAgy();
     $('simple-agy-cancel').hidden = !isAgy() || !state?.login?.canCancel;
     if (isAgy()) render(state);
     else { $('add').disabled = false; }

@@ -19,6 +19,7 @@
     if (!state) return;
     if (!changeModePending) applyMode(state.settings?.interfaceMode);
     if (isAgy()) {
+      $('simple-api').labels[0].textContent = 'Google 账号';
       $('simple-client').value = client; $('codex-setup').hidden = true;
       $('simple-add').querySelector('span').textContent = '添加账号';
       $('simple-add').setAttribute('aria-label', '添加 Google 账号');
@@ -26,6 +27,7 @@
       window.managerAgy?.renderSimple(state); return;
     }
     $('simple-add').querySelector('span').textContent = '添加 API';
+    $('simple-api').labels[0].textContent = '使用哪个 API';
     $('simple-add').setAttribute('aria-label', '添加 API');
     $('simple-api').setAttribute('aria-label', '选择 API');
     const input = $('simple-api');

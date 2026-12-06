@@ -27,7 +27,7 @@ let transfer;
 let claudeTransfer;
 let claudeMonitor;
 let gemini, geminiCli;
-let agy, agyCli, agyQuitFailed = false;
+let agy, agyCli, agyQuota, agyQuitFailed = false;
 let sessionRepair;
 let autoSessionRepair;
 let finishingQuit = false;
@@ -257,12 +257,14 @@ else {
     agyCli = new AgyCli({ root: path.join(dataRoot, 'cache/agy-login'), home: app.getPath('home'), accounts: agy,
       proxy: signal => vpn.agyProxy({ signal }) });
     await agy.init();
+    const { AgyQuota } = await import('../agy-quota.mjs');
+    agyQuota = new AgyQuota({ accounts: agy, query: options => agyCli.usage(options) });
     let agyInstallation, agyCheckedAt = 0, agyPolling = false;
     const agyState = async () => {
       const login = await agyCli.pollLogin();
       if (Date.now() - agyCheckedAt > 30000) { agyInstallation = await agyCli.installed(); agyCheckedAt = Date.now(); }
       const accountState = await agy.state(); renderTray(accountState, 'agy');
-      return { ...accountState, login, installed: agyInstallation, profiles: [], current: {},
+      return { ...accountState, ...await agyQuota.view(accountState), login, installed: agyInstallation, profiles: [], current: {},
         settings: storage.state(), dataDir: manager.dataDir, cacheDir: app.getPath('userData'), secretProtection: 'portable' };
     };
     let geminiInstallation, geminiCheckedAt = 0, geminiPolling = false;
@@ -316,9 +318,12 @@ else {
         if (route === 'check-update') return await updater.check();
         if (updater.status.phase === 'installing') throw new Error('软件正在安装更新，请稍候。');
         if ((route === 'state' && input.client === 'agy') || route === 'agy-state') return agy.exclusive(agyState);
+        if (route === 'agy-refresh-quota') return await agyQuota.refresh();
+        if (route === 'agy-cancel-quota') { agyQuota.cancel(); return { ok: true }; }
         if (route === 'agy-install-guide') { await shell.openExternal('https://antigravity.google/docs/install'); return { ok: true }; }
         if (route === 'agy-cancel-login') agyCli.abort();
         if (route === 'agy-recover') {
+          if (agyQuota.busy) throw new Error('请先取消额度查询。');
           const answer = await dialog.showMessageBox(window, { type: 'warning', message: '恢复添加账号前的登录？',
             detail: '请先关闭 agy 和 Antigravity。当前不同的凭据会加密备份。', buttons: ['取消', '恢复原登录'], defaultId: 0, cancelId: 0 });
           if (answer.response !== 1) return { canceled: true };
@@ -329,6 +334,7 @@ else {
           'agy-restore': () => agy.restore(), 'agy-rename': () => agy.rename(input.id, input.name), 'agy-remove': () => agy.remove(input.id),
           'open-agy-cli': () => agyCli.open() };
         if (Object.hasOwn(agyActions, route)) return agy.exclusive(async () => {
+          if (agyQuota.busy) throw new Error('请先取消额度查询。');
           const result = await agyActions[route](); if (route !== 'agy-login') agyCli.completed = null; return { ok: true, result };
         });
         if ((route === 'state' && input.client === 'gemini') || route === 'gemini-state') return gemini.exclusive(geminiState);
@@ -725,6 +731,7 @@ app.on('before-quit', event => {
   if (quitRequested) return;
   quitRequested = true;
   agyCli?.abort();
+  agyQuota?.cancel();
   const canceledDownload = updater?.cancelDownload();
   if (window) window.setTitle(`${displayName} · 正在等待请求完成`);
   manager.exclusive(async () => {

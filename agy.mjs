@@ -69,7 +69,8 @@ export class AgyAccounts {
     if (existing && sameCredential(existing.entry, entry) && (!name || name === existing.name)) return existing.id;
     if (!existing && this.store.accounts.length >= 500) throw new Error('最多保存 500 个账号。');
     const next = { id: existing?.id || crypto.randomUUID(), email: identity.email, name: name ? label(name) : existing?.name || identity.email,
-      entry, updatedAt: new Date().toISOString() };
+      entry, updatedAt: new Date().toISOString(),
+      ...(existing?.quota?.identity === identity.identity ? { quota: existing.quota } : {}) };
     await this.persist({ ...this.store, accounts: existing ? this.store.accounts.map(row => row === existing ? next : row) : [...this.store.accounts, next] });
     return next.id;
   }

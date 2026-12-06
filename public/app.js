@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let state, editingId = null, busy = false, metricsBusy = false, noticeTimer;
+let state, editingId = null, busy = false, metricsBusy = false, noticeTimer, loadGeneration = 0;
 let client = 'codex';
 const isClaude = () => client === 'claude';
 const isAgy = () => client === 'agy';
@@ -161,7 +161,11 @@ function notice(text, error = false) {
   if (!error) noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 6000);
 }
 async function load() {
-  state = await api('state');
+  const generation = ++loadGeneration;
+  const requestedClient = client;
+  const nextState = await api('state', { client: requestedClient });
+  if (requestedClient !== client || generation !== loadGeneration) return;
+  state = nextState;
   const providerButton = $('open-global-provider');
   if (providerButton) {
     providerButton.title = state.current.provider ? `当前入口：${state.current.provider}` : '切换全局入口';
