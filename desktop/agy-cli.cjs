@@ -1,8 +1,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn, execFile } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { openWindowsConsole } = require('./windows-console.cjs');
 const run = promisify(execFile);
 const authNames = new Set(['AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_ACCESS_TOKEN',
   'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_GCA', 'GOOGLE_GEMINI_BASE_URL', 'GEMINI_CLI_AUTH_OVERRIDE', 'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY']);
@@ -52,7 +53,7 @@ function runningFrom(rows, excluded = []) {
 }
 
 class AgyCli {
-  constructor({ root, home, accounts, proxy, environment = process.env, launch = spawn, processes = processSnapshot }) {
+  constructor({ root, home, accounts, proxy, environment = process.env, launch = openWindowsConsole, processes = processSnapshot }) {
     Object.assign(this, { root, home, accounts, proxy, environment, launch, processes });
     this.pending = null; this.completed = null; this.note = '';
   }
@@ -81,7 +82,7 @@ class AgyCli {
     catch { throw new Error('无法确认 agy 是否已退出，请稍后重试。'); }
   }
   async start(file, args, options) {
-    const child = this.launch(file, args, { ...options, detached: true, stdio: 'ignore', windowsHide: false });
+    const child = this.launch(file, args, { ...options, cancelOnOwnerExit: args.includes('--login') });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', () => reject(new Error('无法打开 agy 终端。'))); });
     child.unref?.(); return child;
   }
@@ -108,8 +109,13 @@ class AgyCli {
       await this.accounts.beginLogin(name);
       const args = ['acp', '--login', '--gemini-dir', folder, '--app-data-dir', 'antigravity-cli', '--disable-telemetry'];
       const child = await this.start(file, args, { cwd: folder, env: agyEnvironment(this.environment, proxy) });
-      const pending = { child, pid: child.pid, folder, exited: false, code: null };
-      pending.closed = new Promise(resolve => child.once('exit', code => { pending.exited = true; pending.code = code; resolve(); }));
+      const pending = { child, pid: child.pid, folder, exited: Number.isInteger(child.exitCode), code: child.exitCode ?? null };
+      pending.closed = new Promise(resolve => {
+        if (pending.exited) resolve();
+        else child.once('exit', code => { pending.exited = true; pending.code = code; resolve(); });
+      });
+      if (child.failure) pending.error = '登录窗口状态无法确认，请关闭登录窗口后恢复原登录。';
+      child.once('error', () => { pending.error = '登录窗口状态无法确认，请关闭登录窗口后恢复原登录。'; });
       this.pending = pending; this.completed = null; this.note = '';
       return this.loginState();
     } catch (error) {
@@ -135,7 +141,7 @@ class AgyCli {
           throw error;
         }
         this.completed = id || null; this.pending = null;
-        this.note = id ? '' : '登录未完成，已恢复原登录';
+        this.note = id ? '' : '登录窗口已结束' + (Number.isInteger(pending.code) ? '（退出码 ' + pending.code + '）' : '') + '，已恢复原登录';
         await fs.rm(pending.folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       } catch (error) {
         pending.error = error.message;
@@ -150,9 +156,13 @@ class AgyCli {
   async cancelLogin() {
     const pending = this.pending;
     if (pending && !pending.exited) {
-      pending.child.kill(); // Only the login-only process created by this instance.
+      // Only the login-only process created by this instance, never a reused PID.
+      if (!pending.child.kill()) {
+        if (pending.child.hasExited?.()) pending.exited = true;
+        else throw new Error('请关闭 agy 登录窗口后，再恢复原登录。');
+      }
       let timer;
-      try { await Promise.race([pending.closed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('登录窗口尚未退出，未覆盖当前凭据。')), 10000); })]); }
+      try { if (!pending.exited) await Promise.race([pending.closed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('登录窗口尚未退出，未覆盖当前凭据。')), 10000); })]); }
       finally { clearTimeout(timer); }
     }
     if (pending && this.accounts.pending?.kind === 'login') await this.accounts.finishLogin(false);

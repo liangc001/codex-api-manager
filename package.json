@@ -1,6 +1,6 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.67",
+  "version": "1.0.68",
   "private": true,
   "type": "module",
   "description": "Windows API switchboard for Codex and Claude Code, with Antigravity CLI Google accounts",
@@ -51,6 +51,7 @@
       "desktop/vpn-bundle.cjs",
       "desktop/gemini-cli.cjs",
       "desktop/agy-cli.cjs",
+      "desktop/windows-console.cjs",
       "desktop/agy-credentials.cjs",
       "core.mjs",
       "claude.mjs",

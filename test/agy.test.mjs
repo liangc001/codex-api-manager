@@ -157,3 +157,26 @@ test('corrupted recovery data blocks new agy operations without overwriting back
   assert.deepEqual(bridge.value, original);
   assert.equal(await fs.readFile(path.join(dataDir, 'agy-account-recovery.enc'), 'utf8'), marker);
 }));
+
+
+test('an immediately exited console is observed, while an unconfirmed login process cannot trigger credential restoration', () => fixture(async ({ accounts, bridge, root }) => {
+  const original = structuredClone(bridge.value);
+  let early = true;
+  const cli = new runtime.AgyCli({ root: path.join(root, 'login'), home: root, accounts,
+    proxy: async () => 'http://127.0.0.1:10838', processes: async () => [], launch: () => {
+      const child = new EventEmitter(); child.pid = 123; child.unref = () => {};
+      child.kill = () => false; child.hasExited = () => false;
+      if (early) child.exitCode = 7;
+      process.nextTick(() => child.emit('spawn')); return child;
+    } });
+  cli.requireInstallation = async () => 'C:\\fixture\\agy.exe'; cli.supportsLogin = async () => true;
+  await cli.beginLogin();
+  assert.equal((await cli.pollLogin()).phase, 'attention');
+  assert.match(cli.note, /7/); assert.deepEqual(bridge.value, original);
+  early = false; await cli.beginLogin();
+  const writes = bridge.writes;
+  await assert.rejects(cli.cancelLogin(), /关闭 agy 登录窗口/);
+  assert.equal(bridge.writes, writes); assert.ok(accounts.pending); assert.equal(bridge.value, null);
+  cli.pending.child.emit('exit', 1); await cli.cancelLogin();
+  assert.deepEqual(bridge.value, original);
+}));
