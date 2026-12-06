@@ -42,7 +42,7 @@
         <p id="simple-api-meta" class="simple-api-meta"></p>
         <p id="simple-feedback" role="status" hidden></p>
       </div>
-      <div id="simple-network" class="simple-network" hidden><span class="simple-network-label"><i data-lucide="network"></i>VPN</span><span id="simple-network-status" role="status">读取中…</span><button id="simple-network-setup" type="button" class="plain" hidden>配置</button><button id="simple-network-cancel" type="button" class="plain" hidden>取消</button><label class="simple-network-switch"><input id="simple-network-toggle" type="checkbox" role="switch" aria-label="VPN 连接"><span aria-hidden="true"></span></label></div>
+      <div id="simple-network" class="simple-network" hidden><span class="simple-network-label"><i data-lucide="network"></i>VPN</span><span id="simple-network-status" role="status">读取中…</span><button id="simple-network-retry" type="button" class="plain" hidden>重试</button><button id="simple-network-cancel" type="button" class="plain" hidden>取消</button><label class="simple-network-switch"><input id="simple-network-toggle" type="checkbox" role="switch" aria-label="VPN 连接"><span aria-hidden="true"></span></label></div>
       <div id="codex-setup" class="codex-setup" hidden>
         <span class="codex-setup-icon"><i data-lucide="square-terminal"></i></span>
         <div class="codex-setup-copy"><strong>Codex</strong><span id="codex-install-status" role="status">正在检测安装…</span></div>
@@ -58,7 +58,6 @@
         <span id="vpn-status" role="status">读取中…</span>
         <button id="vpn-more" type="button" aria-expanded="false" aria-controls="vpn-details" hidden><span>线路详情</span><i data-lucide="chevron-down"></i></button>
       </div>
-      <div id="vpn-setup" hidden><button id="vpn-import" type="button" class="primary"><i data-lucide="folder-input"></i>导入 VPN 便携目录</button></div>
       <div id="vpn-controls" hidden>
         <dl class="vpn-readings">
           <div class="vpn-exit-reading"><dt>实际出口</dt><dd id="vpn-exit"><span id="vpn-exit-country">—</span><code id="vpn-exit-ip" hidden></code></dd></div>

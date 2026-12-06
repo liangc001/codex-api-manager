@@ -124,7 +124,8 @@
     $('simple-network-toggle').checked = value.connected || value.busy && value.canCancel;
     $('simple-network-toggle').disabled = !value.configured || value.busy || value.unavailable;
     $('simple-network-toggle').closest('label').hidden = !value.configured;
-    $('simple-network-setup').hidden = value.configured;
+    $('simple-network-retry').hidden = value.configured && !value.unavailable;
+    $('simple-network-retry').disabled = value.busy;
     $('simple-network-cancel').hidden = !value.canCancel;
     if (value.error && mode === 'simple') feedback(value.error, true);
   }
@@ -135,7 +136,7 @@
     feedback('');
     await window.managerVpn?.toggle();
   };
-  $('simple-network-setup').onclick = () => $('vpn-import').click();
+  $('simple-network-retry').onclick = () => window.managerVpn?.retry();
   $('simple-network-cancel').onclick = () => $('vpn-cancel-connect').click();
   window.addEventListener('manager-state', render);
   const dialogs = new MutationObserver(() => {

@@ -140,15 +140,44 @@ async function needsSetup(home) {
     await noRedirect(home);
     for (const name of required) {
       await noRedirect(path.dirname(path.join(home, name)));
-      await regularFile(path.join(home, name), allowed.get(name));
+      const stat = await regularFile(path.join(home, name), allowed.get(name));
+      if (name === 'data/portable.key' && stat.size !== 32) throw new Error('Invalid VPN key.');
     }
+    const sources = await fs.readdir(path.join(home, 'data'));
+    if (!['racknerd', 'researchlab', 'clash'].some(name => sources.includes(name + '.protected')))
+      throw new Error('Missing VPN lines.');
     return false;
   } catch (error) {
-    // Missing or damaged data in an existing directory belongs to the user.
-    try { await fs.lstat(home); }
-    catch (missing) { if (missing.code === 'ENOENT') return true; throw missing; }
-    throw new Error('现有 VPN 配置不完整，已保留。请恢复完整的 VPN 数据目录。');
+    // Empty shells from older versions can be initialized. Never replace keys,
+    // profiles or unknown files, even when their installation is incomplete.
+    await setupShell(home);
+    return true;
   }
+}
+
+async function setupShell(home) {
+  try { await fs.lstat(home); }
+  catch (error) { if (error.code === 'ENOENT') return { exists: false }; throw error; }
+  try {
+    await noRedirect(home);
+    const folders = await fs.readdir(home);
+    if (folders.some(name => !['data', 'cores'].includes(name))) throw new Error();
+    let preferences;
+    for (const folder of folders) {
+      const directory = path.join(home, folder);
+      await noRedirect(directory);
+      const names = await fs.readdir(directory);
+      if (names.some(name => folder !== 'data' || name !== 'preferences.json')) throw new Error();
+      if (names.length) {
+        const file = path.join(directory, 'preferences.json');
+        await regularFile(file, 64 * 1024);
+        preferences = await fs.readFile(file);
+        const value = JSON.parse(preferences);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+      }
+    }
+    return { exists: true, preferences };
+  } catch { throw new Error('现有 VPN 配置不完整，已保留，请恢复备份。'); }
 }
 
 async function installBundle({ bundle, home, key, validate }) {
@@ -161,6 +190,8 @@ async function installBundle({ bundle, home, key, validate }) {
   const stage = path.join(parent, 'vpn-bootstrap-' + crypto.randomUUID());
   const payload = path.join(stage, 'payload.bin');
   const extracted = path.join(stage, 'vpn');
+  const previous = path.join(stage, 'previous');
+  let held = false, activated = false, preserveStage = false;
   try {
     await privateDirectory(stage);
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, info.header.subarray(24, 36));
@@ -193,11 +224,28 @@ async function installBundle({ bundle, home, key, validate }) {
       }
     } finally { await handle.close(); }
     await validate(extracted);
+    // Recheck after validation: never replace data created during extraction.
+    const shell = await setupShell(home);
+    if (shell.exists) {
+      await fs.rename(home, previous); held = true;
+      const current = await setupShell(previous);
+      if (current.preferences) await fs.writeFile(path.join(extracted, 'data/preferences.json'), current.preferences, { flag: 'wx', mode: 0o600 });
+    }
     try { await fs.lstat(home); throw new Error('VPN destination appeared during setup.'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     await fs.rename(extracted, home);
+    activated = true;
     return { installed: true };
-  } finally { await fs.rm(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+  } finally {
+    if (held && !activated) {
+      try {
+        try { await fs.lstat(home); throw new Error('VPN destination changed.'); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+        await fs.rename(previous, home);
+      } catch { preserveStage = true; } // Keep originals if rollback cannot finish.
+    }
+    if (!preserveStage) await fs.rm(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 }
 
 module.exports = { bundleInfo, bundleKey, packBundle, needsSetup, installBundle };

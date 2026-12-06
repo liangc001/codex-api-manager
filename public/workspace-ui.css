@@ -50,7 +50,6 @@ body[data-client="claude"] #auto-repair-overview { display: none; }
 #vpn-more { margin-inline-start: auto; box-shadow: none; }
 #vpn-more .lucide { width: 14px; height: 14px; }
 #vpn-more[aria-expanded="true"] .lucide { transform: rotate(180deg); }
-#vpn-setup { margin-top: 8px; }
 #vpn-controls { display: grid; gap: 12px; }
 .vpn-readings, .vpn-sources { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); margin: 6px 0 0; padding: 12px 0; }
 .vpn-readings { border-bottom: 1px solid var(--line); }

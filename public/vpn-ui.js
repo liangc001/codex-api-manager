@@ -22,8 +22,9 @@
     const error = actionError || (statusUnavailable ? '无法读取 VPN 状态。' : state?.error || '');
     message('vpn-error', error);
     $('vpn-feedback').hidden = $('vpn-error').hidden;
-    $('vpn-retry-status').hidden = !statusUnavailable;
-    message('vpn-settings-message', error || notice || state?.notice || (!state?.imported ? '未导入 VPN 配置' : state.stopped ? 'VPN 服务已停止' : ''));
+    $('vpn-retry-status').hidden = !statusUnavailable && !!state?.imported;
+    $('vpn-retry-status').disabled = !!pending;
+    message('vpn-settings-message', error || notice || state?.notice || (!state?.imported ? 'VPN 尚未就绪' : state.stopped ? 'VPN 服务已停止' : ''));
     $('vpn-settings-message').classList.toggle('error', !!error);
   }
   const regionName = code => /^[A-Z]{2}$/.test(code || '') ? display.of(code) : '自动选择';
@@ -33,14 +34,12 @@
     const connected = !!(status.connected || status.proxyPort), ready = configured && !dormant;
     const retry = ['external', 'modified', 'error'].includes(status.phase) || status.healthy === false;
     const operationPending = !!status.operation;
-    $('vpn-setup').hidden = configured;
-    $('vpn-import').disabled = busy;
     $('vpn-controls').hidden = !configured;
     $('vpn-preferences').hidden = !configured;
     $('vpn-preferences').inert = statusUnavailable;
     more.hidden = !configured;
     if (!configured) setExpanded(false);
-    const phase = statusUnavailable ? '状态未同步' : status.stopped ? '服务已停止' : !configured && !busy ? '未配置' :
+    const phase = statusUnavailable ? '状态未同步' : status.stopped ? '服务已停止' : !configured && !busy ? '尚未就绪' :
       (status.phase === 'switching' ? labels.switching : operations[status.operation]) || labels[status.phase] || '未连接';
     workspace.dataset.tone = statusUnavailable || retry ? 'warning' : busy ? 'busy' : connected ? 'online' : 'idle';
     const indicator = $('vpn-status');
@@ -173,7 +172,7 @@
         feedback();
         window.dispatchEvent(new CustomEvent('vpn-state', { detail: { configured: false, connected: false, busy: false, unavailable: true, error: '无法读取 VPN 状态，请到完整版重试。' } }));
       }
-    } finally { pending = null; finish(); }
+    } finally { pending = null; $('vpn-retry-status').disabled = false; finish(); }
   }
   workspace.hidden = false;
   $('settings-tab-vpn').hidden = false;
@@ -193,17 +192,18 @@
     notice = hint; render(state);
     setTimeout(() => { if (notice === hint) { notice = ''; render(state); } }, 3500);
   });
-  $('vpn-retry-status').onclick = () => request('overview');
+  const retryStatus = () => request(state?.imported || statusUnavailable ? 'overview' : 'prepare');
+  $('vpn-retry-status').onclick = retryStatus;
   $('vpn-load-regions').onclick = async () => {
     const trigger = $('vpn-load-regions');
     await request('status');
     if (!region.hidden && (document.activeElement === trigger || document.activeElement === document.body)) region.focus();
   };
   const choices = () => ({ region: region.value, mode: selectedMode() });
-  window.managerVpn = { toggle: () => request(state?.connected || state?.proxyPort ? 'disconnect' : 'connect', choices()) };
+  window.managerVpn = { retry: retryStatus, toggle: () => request(state?.connected || state?.proxyPort ? 'disconnect' : 'connect', choices()) };
   $('vpn-connect').onclick = () => request('connect', choices());
   $('vpn-codex').onclick = () => request('open-codex', choices());
-  for (const [id, op] of Object.entries({ import: 'import', disconnect: 'disconnect', 'cancel-connect': 'cancel-connect',
+  for (const [id, op] of Object.entries({ disconnect: 'disconnect', 'cancel-connect': 'cancel-connect',
     'refresh-latency': 'latency', benchmark: 'benchmark', 'cancel-benchmark': 'cancel-benchmark',
     'check-sources': 'check-sources', 'update-researchlab': 'update-researchlab',
     'import-v2ray': 'import-v2ray', 'import-clash': 'import-clash', diagnostics: 'diagnostics', shutdown: 'shutdown', 'agy-settings': 'agy-settings' })) {

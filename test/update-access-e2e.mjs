@@ -121,7 +121,7 @@ try {
   await main.locator('#quick-links-list').getByRole('link', { name: /Preserved shortcut/ }).waitFor();
   if (emptyVpn) {
     await main.locator('#vpn-controls').waitFor();
-    assert.equal(await main.locator('#vpn-setup').isVisible(), false);
+    assert.equal(await main.locator('#vpn-setup, #vpn-import').count(), 0);
     for (const file of ['data/portable.key', 'cores/mihomo.exe', 'cores/sing-box.exe'])
       assert.ok((await fs.stat(path.join(data, 'vpn', file))).size > 0);
   }

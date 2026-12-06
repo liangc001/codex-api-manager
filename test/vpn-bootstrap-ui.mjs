@@ -49,7 +49,10 @@ try {
   await page.locator('#startup-password').fill(password);
   await page.locator('#unlock-submit').click();
   page = await mainPage();
-  assert.equal(await page.locator('#vpn-setup').isVisible(), false);
+  assert.equal(await page.locator('#vpn-setup, #vpn-import, #simple-network-setup').count(), 0);
+  assert.equal(await page.locator('#vpn-retry-status').isVisible(), false);
+  assert.equal(await page.locator('#simple-network-retry').isVisible(), false);
+  assert.ok((await page.evaluate(() => window.codexManager.request('vpn-import'))).error);
   assert.equal(await page.locator('#vpn-status').textContent(), '未连接');
   assert.equal((await page.evaluate(() => window.codexManager.request('state'))).profiles.length, 0);
   assert.equal(await page.evaluate(() => typeof window.startupAccess), 'undefined');
@@ -65,6 +68,14 @@ try {
     for (const [file, checksum] of before)
       assert.equal(hash(await fs.readFile(path.join(source, file))), checksum);
   }
+  // A missing installation can also be prepared within the same app, without
+  // opening a directory chooser or starting a proxy/core.
+  await fs.rm(installed, { recursive: true, force: true });
+  await page.locator('#vpn-retry-status').waitFor();
+  await page.locator('#vpn-retry-status').click();
+  await page.locator('#vpn-controls').waitFor();
+  for (const [file, checksum] of before) assert.equal(hash(await fs.readFile(path.join(installed, file))), checksum);
+  assert.equal((await page.evaluate(() => window.codexManager.request('vpn-overview'))).result.dormant, true);
   await fs.writeFile(path.join(installed, 'data/clash.protected'), 'user-config-preserved');
   const preserved = await fs.readFile(path.join(installed, 'data/clash.protected'));
   await app.close(); app = null;
@@ -76,10 +87,16 @@ try {
   // Recreate a missing bundled installation using the protected key, without another password prompt.
   assert.equal(path.dirname(installed), data);
   await fs.rm(installed, { recursive: true, force: true });
+  // A previous version may already have made empty folders or saved preferences.
+  await fs.mkdir(path.join(installed, 'data'), { recursive: true });
+  await fs.mkdir(path.join(installed, 'cores'));
+  const preferences = '{"AutoConnect":false,"AutoRecover":false,"LastMode":"app","LastRegion":"DE"}';
+  await fs.writeFile(path.join(installed, 'data/preferences.json'), preferences);
   app = await start();
   page = await mainPage();
   assert.equal((await page.evaluate(() => window.codexManager.request('login-status'))).remembered, true);
   for (const [file, checksum] of before) assert.equal(hash(await fs.readFile(path.join(installed, file))), checksum);
+  assert.equal(await fs.readFile(path.join(installed, 'data/preferences.json'), 'utf8'), preferences);
   assert.equal((await fs.readdir(data)).some(n => n.startsWith('vpn-bootstrap-')), false);
   await app.close(); app = null;
 
@@ -103,7 +120,7 @@ try {
   await page.locator('#unlock-submit').click();
   await mainPage();
   for (const [file, checksum] of before) assert.equal(hash(await fs.readFile(path.join(installed, file))), checksum);
-  console.log('Bundled VPN desktop flow passed: empty computer, wrong password, automatic setup, no API distribution, retained existing files, automatic login and old-login migration. No proxy or core was started.');
+  console.log('Bundled VPN desktop flow passed: fresh computer, no directory import, automatic setup, empty-folder upgrade, preserved preferences and existing files, no API distribution, remembered and old-login migration. No proxy or core was started.');
 } catch (error) {
   if (app) console.error('Test windows:', app.windows().map(p => p.url().split(/[?#]/)[0]));
   throw error;

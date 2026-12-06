@@ -121,17 +121,21 @@ try {
     CODEX_MANAGER_TEST_DATA: path.join(temp, 'app-data'), API_SWITCHBOARD_VPN_FIXTURE: '1',
     API_SWITCHBOARD_VPN_TEST_BASE: String(base), API_SWITCHBOARD_VPN_TEST_RELAY: String(relay) };
   delete env.ELECTRON_RUN_AS_NODE;
+  // The app now consumes its own configuration; portable-folder import remains
+  // tested above only as a broker migration boundary.
+  await fs.mkdir(path.join(temp, 'app-data'), { recursive: true });
+  await fs.cp(portable, path.join(temp, 'app-data', 'vpn'), { recursive: true });
   const desktop = await electron.launch({ args: ['.'], env });
   try {
     const page = await desktop.firstWindow(), errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.locator('#close-guide').click();
-    await desktop.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, portable);
     await page.locator('#vpn-workspace').waitFor();
     assert.ok(await page.locator('#vpn-workspace').evaluate(node => node.getBoundingClientRect().bottom < innerHeight));
     assert.equal(await page.locator('#vpn-details').isVisible(), false);
     await assert.rejects(fs.stat(path.join(temp, 'app-data', 'vpn-fixture-runtime')), { code: 'ENOENT' });
-    await page.locator('#vpn-import').click();
+    assert.equal(await page.locator('#vpn-import').count(), 0);
+    await page.locator('#vpn-load-regions').click();
     await page.waitForFunction(() => !document.querySelector('#vpn-controls').hidden || !document.querySelector('#vpn-error').hidden);
     assert.equal(await page.locator('#vpn-error').isVisible(), false, await page.locator('#vpn-error').textContent());
     assert.equal(await page.locator('#vpn-controls #vpn-mode').count(), 1);

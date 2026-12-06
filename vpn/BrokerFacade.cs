@@ -30,10 +30,10 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
     private ConnectionService Service()
     {
         if (service != null) return service;
-        if (!imported) throw new BrokerError("请先导入完整 VPN 便携文件夹。");
+        if (!imported) throw new BrokerError("VPN 尚未就绪，请重新打开切换台完成自动配置。");
         ProfileStore store;
         try { store = PortableImport.Open(Paths.BackendHome!); }
-        catch { throw new BrokerError("VPN 数据不完整或密钥无效，请使用完整的便携目录。"); }
+        catch { throw new BrokerError("VPN 数据不完整或密钥无效，已保留现有数据，请恢复备份。"); }
         profiles = store;
         proxy = new ScopedProxy(store);
         Func<int, CancellationToken, Task<Health>>? probe = null;

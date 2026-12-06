@@ -16,7 +16,9 @@ let window;
 let windowLayout;
 let accessWindow;
 let accessMemory;
-const requiresAccess = app.isPackaged || process.env.API_SWITCHBOARD_REQUIRE_ACCESS === '1';
+const localBundle = path.join(__dirname, '..', 'vpn/artifacts/distribution/bootstrap.enc');
+const useLocalBundle = !app.isPackaged && !process.env.CODEX_MANAGER_TEST_DATA && fsSync.existsSync(localBundle);
+const requiresAccess = app.isPackaged || useLocalBundle || process.env.API_SWITCHBOARD_REQUIRE_ACCESS === '1';
 let manager;
 let vpn;
 let controller;
@@ -130,13 +132,13 @@ else {
     const brokerPath = app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'Switchboard.Vpn.exe')
       : path.join(__dirname, '..', 'vpn/artifacts/broker/Switchboard.Vpn.exe');
     const bootstrapPath = app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'bootstrap.enc')
-      : process.env.API_SWITCHBOARD_TEST_BUNDLE;
+      : process.env.API_SWITCHBOARD_TEST_BUNDLE || (useLocalBundle ? localBundle : undefined);
     const bundledVpn = require('./vpn-bundle.cjs');
     let bootstrapInfo, needsBootstrap = false, bootstrapWarning = '';
     if (bootstrapPath && fsSync.existsSync(bootstrapPath)) {
       bootstrapInfo = await bundledVpn.bundleInfo(bootstrapPath);
       try { needsBootstrap = await bundledVpn.needsSetup(vpnHome); }
-      catch { bootstrapWarning = '现有 VPN 配置不完整，已保留。请恢复完整数据目录。'; }
+      catch { bootstrapWarning = '现有 VPN 配置不完整，已保留，请恢复备份。'; }
     }
     const installBundledVpn = key => bundledVpn.installBundle({ bundle: bootstrapPath, home: vpnHome, key,
       validate: folder => promisify(execFile)(brokerPath, ['--validate-data', folder], { windowsHide: true, timeout: 30000, maxBuffer: 4096 }) });
@@ -199,7 +201,8 @@ else {
     function vpnOverview(stopped = false) {
       const prefs = vpnPreferences();
       return { imported: fsSync.existsSync(path.join(vpnData, 'portable.key')), dormant: true, stopped,
-        error: bootstrapWarning,
+        error: bootstrapWarning || (!fsSync.existsSync(path.join(vpnData, 'portable.key'))
+          ? bootstrapInfo ? 'VPN 尚未就绪，请点击重试。' : '此版本缺少内置 VPN 资源，请使用官方完整版本。' : ''),
         preferredRegion: prefs.LastRegion, preferredMode: prefs.LastMode || 'system',
         autoConnect: prefs.AutoConnect === true, autoRecover: prefs.AutoRecover !== false };
     }
@@ -297,6 +300,15 @@ else {
         if (route === 'vpn-overview') {
           return vpnResult(vpn.child ? await vpn.call('status') : vpnOverview(vpnStopped));
         }
+        if (route === 'vpn-prepare') {
+          if (!bootstrapInfo) throw new Error('此版本缺少内置 VPN 资源，请使用官方完整版本。');
+          if (vpn.child) return vpnResult(await vpn.call('status'));
+          const key = await accessMemory?.bundleKey(bootstrapInfo.id);
+          if (!key) throw new Error('请重新打开软件，输入启动密码以准备 VPN。');
+          try { await installBundledVpn(key); bootstrapWarning = ''; }
+          finally { key.fill(0); }
+          return vpnResult(vpnOverview(vpnStopped));
+        }
         if (route === 'vpn-startup') {
           startup.set(input.value);
           return vpnResult(vpn.child ? await vpn.call('status') : vpnOverview(vpnStopped));
@@ -308,17 +320,15 @@ else {
           await manager.exclusive(() => storage.update({ ...storage.settings, startupConnectVpn: input.value }, manager, controller.monitor));
           return startupState();
         }
-        if (['vpn-import', 'vpn-import-clash', 'vpn-import-v2ray'].includes(route)) {
+        if (['vpn-import-clash', 'vpn-import-v2ray'].includes(route)) {
           const clash = route === 'vpn-import-clash';
-          const title = clash ? '选择 Clash 配置文件' : route === 'vpn-import-v2ray' ? '选择原 v2rayN 文件夹' : '选择可信的 VPN 便携目录（含 data 和 cores）';
+          const title = clash ? '选择 Clash 配置文件' : '选择原 v2rayN 文件夹';
           const chosen = await dialog.showOpenDialog(window, { title, properties: [clash ? 'openFile' : 'openDirectory'],
             ...(clash ? { filters: [{ name: 'Clash YAML', extensions: ['yaml', 'yml'] }] } : {}) });
           if (chosen.canceled) return { canceled: true };
-          if (route !== 'vpn-import') {
-            const answer = await dialog.showMessageBox(window, { type: 'warning', buttons: ['取消', '导入'], defaultId: 0, cancelId: 0,
-              message: '替换切换台中的对应线路配置？', detail: '原 VPN 和所选文件不会被修改。' });
-            if (answer.response !== 1) return { canceled: true };
-          }
+          const answer = await dialog.showMessageBox(window, { type: 'warning', buttons: ['取消', '导入'], defaultId: 0, cancelId: 0,
+            message: '替换切换台中的对应线路配置？', detail: '原 VPN 和所选文件不会被修改。' });
+          if (answer.response !== 1) return { canceled: true };
           vpnStopped = false;
           return vpnResult(await vpn.call(route.slice(4), { directory: chosen.filePaths[0] }));
         }
