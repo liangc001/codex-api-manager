@@ -27,6 +27,7 @@ let transfer;
 let claudeTransfer;
 let claudeMonitor;
 let gemini, geminiCli;
+let agy, agyCli, agyQuitFailed = false;
 let sessionRepair;
 let autoSessionRepair;
 let finishingQuit = false;
@@ -66,11 +67,12 @@ function trayAction(action, id, client) {
   showWindow();
   if (!quitRequested && window && !window.webContents.isDestroyed()) window.webContents.send('manager:tray-action', { action, id, client });
 }
-let codexTrayState, claudeTrayState, geminiTrayState, vpnTrayState, vpnTraySignature;
+let codexTrayState, claudeTrayState, geminiTrayState, agyTrayState, vpnTrayState, vpnTraySignature;
 function renderTray(state, client = 'codex') {
   if (!tray || tray.isDestroyed()) return;
   if (client === 'claude') claudeTrayState = state; else if (client === 'codex') codexTrayState = state;
   else if (client === 'gemini') geminiTrayState = state;
+  else if (client === 'agy') agyTrayState = state;
   const current = codexTrayState?.profiles.find(p => p.active);
   tray.setToolTip(displayName + (current ? ` · ${current.name}` : ''));
   function group(profiles, target) {
@@ -91,13 +93,13 @@ function renderTray(state, client = 'codex') {
     { label: '打开主窗口', click: showWindow },
     { label: '切换 Codex API', submenu: group(codexTrayState?.profiles, 'codex') },
     { label: '切换 Claude API', submenu: group(claudeTrayState?.profiles, 'claude') },
-    { label: '切换 Gemini 账号', submenu: geminiTrayState?.accounts.length ? geminiTrayState.accounts.map(account => ({
+    { label: '切换 agy 账号', submenu: agyTrayState?.accounts.length ? agyTrayState.accounts.map(account => ({
       label: account.name.replace(/&/g, '&&'), type: 'checkbox', checked: account.active,
-      click: () => trayAction('gemini-switch', account.id, 'gemini'),
+      click: () => trayAction('agy-switch', account.id, 'agy'),
     })) : [{ label: '暂无 Google 账号', enabled: false }] },
     { label: '重启 Codex', click: () => trayAction('restart') },
     { label: '打开 Claude Code CLI', click: () => trayAction('restart', undefined, 'claude') },
-    { label: '打开 Gemini CLI', click: () => trayAction('restart', undefined, 'gemini') },
+    { label: '启动 agy', click: () => trayAction('restart', undefined, 'agy') },
     { label: 'VPN', submenu: [
       { label: '查看 VPN', click: () => trayAction('vpn') },
       { label: netState?.proxyPort ? ['已连接', netState.country, netState.latencyMs != null ? netState.latencyMs + ' ms' : null].filter(Boolean).join(' · ') : '未连接', enabled: false },
@@ -248,6 +250,21 @@ else {
     geminiCli = new GeminiCli({ root: path.join(dataRoot, 'cache/gemini-login'), home: path.dirname(gemini.home), accounts: gemini,
       proxyEnvironment: async () => childProxyEnvironment(await vpn.proxyUrl()) });
     await gemini.init();
+    const { AgyAccounts } = await import('../agy.mjs');
+    const { AgyCredentials } = require('./agy-credentials.cjs');
+    const { AgyCli } = require('./agy-cli.cjs');
+    agy = new AgyAccounts({ dataDir: manager.dataDir, codec: manager.codec, credentials: new AgyCredentials(), running: () => agyCli.running() });
+    agyCli = new AgyCli({ root: path.join(dataRoot, 'cache/agy-login'), home: app.getPath('home'), accounts: agy,
+      proxy: signal => vpn.agyProxy({ signal }) });
+    await agy.init();
+    let agyInstallation, agyCheckedAt = 0, agyPolling = false;
+    const agyState = async () => {
+      const login = await agyCli.pollLogin();
+      if (Date.now() - agyCheckedAt > 30000) { agyInstallation = await agyCli.installed(); agyCheckedAt = Date.now(); }
+      const accountState = await agy.state(); renderTray(accountState, 'agy');
+      return { ...accountState, login, installed: agyInstallation, profiles: [], current: {},
+        settings: storage.state(), dataDir: manager.dataDir, cacheDir: app.getPath('userData'), secretProtection: 'portable' };
+    };
     let geminiInstallation, geminiCheckedAt = 0, geminiPolling = false;
     const geminiState = async () => {
       const login = await geminiCli.pollLogin();
@@ -259,9 +276,9 @@ else {
     };
     claudeMonitor = new ClaudeMonitor(claude, { requester: createMonitorRequester({ fetch: forPartition('claude-monitor-network') }) });
     await claudeMonitor.recover().catch(() => { claudeMonitor.recoveryWarning = 'Claude 监控配置未自动恢复，请检查 Claude 用户设置并重新打开工具。'; });
-    transfer = new TransferService(manager, controller.monitor, { protectedHomes: [claude.home, gemini.home] });
+    transfer = new TransferService(manager, controller.monitor, { protectedHomes: [claude.home, gemini.home, agy.home] });
     claudeTransfer = new TransferService(claude, claudeMonitor, { format: 'claude-code-api-manager', validate: claudeProfile,
-      serialize: ({ name, url, model, auth, adapter }) => ({ name, url, model, auth, adapter: adapter ?? 'auto' }), protectedHomes: [manager.home, gemini.home] });
+      serialize: ({ name, url, model, auth, adapter }) => ({ name, url, model, auth, adapter: adapter ?? 'auto' }), protectedHomes: [manager.home, gemini.home, agy.home] });
     const { SessionRepair } = await import('../session-repair.mjs');
     sessionRepair = new SessionRepair(manager);
     const { AutoSessionRepair } = await import('../auto-session-repair.mjs');
@@ -284,7 +301,7 @@ else {
       try {
         if (typeof route !== 'string' || JSON.stringify(data ?? {}).length > 32000) throw new Error('请求格式不正确。');
         const input = data || {};
-        if (input.client !== undefined && !['codex', 'claude', 'gemini'].includes(input.client)) throw new Error('客户端类型无效。');
+        if (input.client !== undefined && !['codex', 'claude', 'gemini', 'agy'].includes(input.client)) throw new Error('客户端类型无效。');
         const isClaude = input.client === 'claude';
         const targetManager = isClaude ? claude : manager, targetMonitor = isClaude ? claudeMonitor : controller.monitor;
         if (route === 'login-status') return { enabled: requiresAccess, remembered: !!await accessMemory?.trusted() };
@@ -298,6 +315,22 @@ else {
         if (quitRequested) throw new Error('程序正在等待请求完成并退出。');
         if (route === 'check-update') return await updater.check();
         if (updater.status.phase === 'installing') throw new Error('软件正在安装更新，请稍候。');
+        if ((route === 'state' && input.client === 'agy') || route === 'agy-state') return agy.exclusive(agyState);
+        if (route === 'agy-install-guide') { await shell.openExternal('https://antigravity.google/docs/install'); return { ok: true }; }
+        if (route === 'agy-cancel-login') agyCli.abort();
+        if (route === 'agy-recover') {
+          const answer = await dialog.showMessageBox(window, { type: 'warning', message: '恢复添加账号前的登录？',
+            detail: '请先关闭 agy 和 Antigravity。当前不同的凭据会加密备份。', buttons: ['取消', '恢复原登录'], defaultId: 0, cancelId: 0 });
+          if (answer.response !== 1) return { canceled: true };
+          return agy.exclusive(async () => { await agy.recover({ force: true }); return { ok: !agy.pending }; });
+        }
+        const agyActions = { 'agy-login': () => agyCli.beginLogin(input.name), 'agy-cancel-login': () => agyCli.cancelLogin(),
+          'agy-save-current': () => agy.saveCurrent(input.name), 'agy-switch': () => agy.switchTo(input.id),
+          'agy-restore': () => agy.restore(), 'agy-rename': () => agy.rename(input.id, input.name), 'agy-remove': () => agy.remove(input.id),
+          'open-agy-cli': () => agyCli.open() };
+        if (Object.hasOwn(agyActions, route)) return agy.exclusive(async () => {
+          const result = await agyActions[route](); if (route !== 'agy-login') agyCli.completed = null; return { ok: true, result };
+        });
         if ((route === 'state' && input.client === 'gemini') || route === 'gemini-state') return gemini.exclusive(geminiState);
         if (route === 'gemini-install-guide') { await shell.openExternal('https://github.com/google-gemini/gemini-cli#installation'); return { ok: true }; }
         const geminiActions = {
@@ -315,9 +348,9 @@ else {
           if (route !== 'gemini-login') geminiCli.completed = null;
           return { ok: true, result };
         });
-        if (input.client === 'gemini' && ['read-key', 'save', 'delete', 'undo-delete', 'favorite', 'switch', 'restore', 'import', 'refresh',
+        if (['gemini', 'agy'].includes(input.client) && ['read-key', 'save', 'delete', 'undo-delete', 'favorite', 'switch', 'restore', 'import', 'refresh',
           'metrics', 'monitor', 'list-models', 'test-connection', 'export-diagnostics', 'preview-import', 'apply-import', 'export-profiles', 'discard-import', 'restart-codex'].includes(route))
-          throw new Error('Gemini CLI 这里只管理 Google 登录账号。');
+          throw new Error('这里仅管理 Google 登录账号。');
         if (route === 'codex-installation') return await codexInstaller.check(input.refresh === true);
         if (route === 'install-codex') return await codexInstaller.start();
         if (route === 'codex-official-page') { await shell.openExternal(OFFICIAL_PAGE); return { ok: true }; }
@@ -521,7 +554,7 @@ else {
             defaultPath: path.join(executableDir, isClaude ? 'claude-api-diagnostics.json' : 'codex-api-diagnostics.json'), filters: [{ name: '诊断信息', extensions: ['json'] }] });
           if (chosen.canceled) return { canceled: true };
           const { exportDiagnostics } = await import('../support.mjs');
-          await targetManager.exclusive(() => exportDiagnostics(chosen.filePath, targetManager, storage, targetMonitor, app.getVersion(), [isClaude ? manager.home : claude.home, gemini.home]));
+          await targetManager.exclusive(() => exportDiagnostics(chosen.filePath, targetManager, storage, targetMonitor, app.getVersion(), [isClaude ? manager.home : claude.home, gemini.home, agy.home]));
           await storage.record('operation', { operation: route, outcome: 'ok' });
           return { ok: true };
         }
@@ -570,7 +603,7 @@ else {
           return { ok: true, result };
         }
         if (route === 'open-directory') {
-          const folders = { data: manager.dataDir, logs: storage.logDir, config: input.client === 'gemini' ? gemini.home : targetManager.home, settings: storage.root, cache: app.getPath('userData') };
+          const folders = { data: manager.dataDir, logs: storage.logDir, config: input.client === 'agy' ? agy.home : input.client === 'gemini' ? gemini.home : targetManager.home, settings: storage.root, cache: app.getPath('userData') };
           if (!Object.hasOwn(folders, input.kind)) throw new Error('目录类型无效。');
           await fs.mkdir(folders[input.kind], { recursive: true });
           if (await shell.openPath(folders[input.kind])) throw new Error('无法打开文件夹。');
@@ -635,6 +668,12 @@ else {
     renderTray(await controller.state());
     await claude.state().then(s => renderTray(s, 'claude')).catch(() => {});
     renderTray(await gemini.state(), 'gemini');
+    renderTray({ accounts: agy.store.accounts.map(({ id, name }) => ({ id, name, active: false })) }, 'agy');
+    setInterval(async () => {
+      if (quitRequested || agyPolling || !agyCli.pending) return;
+      agyPolling = true;
+      try { await agy.exclusive(() => agyCli.pollLogin()); } catch {} finally { agyPolling = false; }
+    }, 1500).unref();
     setInterval(async () => {
       if (quitRequested || geminiPolling || !geminiCli.sessions.size) return;
       geminiPolling = true;
@@ -685,6 +724,7 @@ app.on('before-quit', event => {
   event.preventDefault();
   if (quitRequested) return;
   quitRequested = true;
+  agyCli?.abort();
   const canceledDownload = updater?.cancelDownload();
   if (window) window.setTitle(`${displayName} · 正在等待请求完成`);
   manager.exclusive(async () => {
@@ -694,6 +734,8 @@ app.on('before-quit', event => {
     const wasClaudeMonitoring = claudeMonitor?.enabled;
     transfer?.discard(); claudeTransfer?.discard(); await controller?.monitor.shutdown();
     if (gemini) await gemini.exclusive(() => geminiCli.close());
+    agyQuitFailed = false;
+    try { if (agy) await agy.exclusive(() => agyCli.close()); } catch (error) { agyQuitFailed = true; throw error; }
     if (claudeMonitor) await claudeMonitor.manager.exclusive(() => claudeMonitor.shutdown());
     vpnQuitFailed = false;
     try { await vpn?.close(); }
@@ -726,8 +768,8 @@ app.on('before-quit', event => {
       return;
     }
     if (window) window.setTitle(displayName);
-    dialog.showMessageBox({ type: 'warning', title: vpnQuitFailed ? 'VPN 清理未确认' : '监控恢复失败',
-      message: vpnQuitFailed ? '无法确认 VPN 已清理。退出后请检查 Windows 代理设置。' : '配置恢复失败。保留备份退出后，可重新打开工具重试。',
+    dialog.showMessageBox({ type: 'warning', title: agyQuitFailed ? 'agy 登录未恢复' : vpnQuitFailed ? 'VPN 清理未确认' : '监控恢复失败',
+      message: agyQuitFailed ? '原登录已加密备份，请关闭 agy 后重新打开工具恢复。' : vpnQuitFailed ? '无法确认 VPN 已清理。退出后请检查 Windows 代理设置。' : '配置恢复失败。保留备份退出后，可重新打开工具重试。',
       buttons: ['返回', '保留备份并退出'], defaultId: 0, cancelId: 0 }).then(result => {
       if (result.response === 1) { finishingQuit = true; app.quit(); }
     });

@@ -1,6 +1,8 @@
-# Gemini CLI Google 账号
+# Gemini CLI Google 账号（旧入口）
 
 [返回首页](../README.md)
+
+1.0.67 起，界面改为用户实际使用的 [Antigravity CLI（agy）](agy.md)。旧 Gemini 账号文件保留，但不转换成 agy 登录；以下为原 Gemini 接入记录。
 
 在主界面选择 **Gemini CLI**。这里管理 Google OAuth 登录账号，与 Codex、Claude API 列表分开。
 

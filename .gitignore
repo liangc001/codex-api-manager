@@ -42,3 +42,7 @@ oauth_creds.json
 google_accounts.json
 .gemini/
 archive/
+
+agy-accounts.enc
+
+agy-account-recovery.enc

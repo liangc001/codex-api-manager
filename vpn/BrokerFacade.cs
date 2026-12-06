@@ -79,7 +79,7 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
             campusReachable = health?.SchoolChecked == true ? health.SchoolOk : (bool?)null,
             history = history.ToArray(),
             latencyMs = s?.Latency?.Milliseconds, latencyAt = s?.Latency?.CheckedAt, checkingLatency = s?.Latency?.Checking == true, healthy = health?.InternetOk,
-            proxyPort = s?.OrdinaryEndpoint, agyReady = s?.AgyPort.HasValue == true, agyActive = s?.AgyActive == true || operation == "agy",
+            proxyPort = s?.OrdinaryEndpoint, agyPort = s?.AgyPort, agyReady = s?.AgyPort.HasValue == true, agyActive = s?.AgyActive == true || operation == "agy",
             sources = s == null ? null : ProfileStore.Ids.Select(id => new { id, status = s.SourceStatus(id) }),
             hasSubscription = !diagnostic && File.Exists(Path.Combine(Paths.Data, "subscription.protected")),
             rankingBusy = s?.RankingBusy == true, rankingStatus = s?.RankingStatus,

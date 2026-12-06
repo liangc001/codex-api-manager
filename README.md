@@ -12,7 +12,7 @@
 <p align="center">
   <strong>API 切换台 · Codex 与 Claude Code 的连接管理工具。</strong><br>
   集中管理 URL 与 Key，一键切换连接，查看用量与本机请求。<br>
-  Windows 便携工具 · 支持 Codex、Claude Code 和 Gemini CLI
+  Windows 便携工具 · 支持 Codex、Claude Code 和 Antigravity CLI
 </p>
 
 <p align="center">
@@ -57,11 +57,11 @@
 
 便携档案与切换备份加密保存在工具的 `data` 目录。Claude Code 为读取网关凭据会在自己的用户设置中保存 Key；导出的配置也包含 Key。此入口仅适用于 CLI，不配置 Claude Desktop。
 
-## Gemini CLI · Google 账号
+## Antigravity CLI · agy 账号
 
-顶部切到 **Gemini CLI**，可以保存当前 Google 登录、添加多个账号、重命名和移除，并一键切换。**添加账号**会打开 Gemini 官方终端，在浏览器中完成 Google 登录后自动保存；无需向本工具填写 Google 密码。简洁版选择账号后点 **启动**，会切换并打开终端。需要先安装 [Gemini CLI](https://github.com/google-gemini/gemini-cli#installation)。
+顶部选择 **Antigravity**，管理平时输入 `agy` 使用的 Google 账号。软件自动识别本机 `agy.exe`；已有登录可直接点 **启动 agy**，无需另外安装 Gemini CLI。启动时自动连接现有 agy 独立美国代理，省去复制代理命令。简洁版选择账号后点击 **启动**，自动切换并打开终端。
 
-切换前退出正在运行的 Gemini CLI，再打开新终端使用；检测到旧进程时会保留当前登录并提示。账号和 Token 加密存放在工具旁的 `data/gemini-accounts.enc`，与 Codex、Claude 的 API 配置独立；本入口仅管理 Google 登录，不展示 API Key 或虚构用量。详见 [Gemini 账号说明](docs/gemini.md)。
+支持保存当前登录、添加多个账号、切换、撤销、重命名和移除。新增账号调用 agy 官方的登录专用入口，成功后加密保存新账号并恢复原登录；取消或失败也会恢复。切换前须退出正在运行的 agy 和共享凭据的 Antigravity。账号存放在本地 `data/agy-accounts.enc`，不进入 API 配置导出或官方发布包。详见 [agy 账号说明](docs/agy.md)。
 
 ## 日常操作，集中完成
 

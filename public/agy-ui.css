@@ -1,0 +1,44 @@
+/* Agy shares the client tabs, typography and portable app workspace. */
+body[data-client="agy"] :is(.current, .monitor-section, .list-section, #auto-repair-overview, #conflicts) { display: none !important; }
+#agy-workspace[hidden], #agy-workspace [hidden], #simple-agy-cancel[hidden] { display: none !important; }
+body:not([data-client="agy"]) #agy-workspace, body[data-interface="simple"] #agy-workspace { display: none !important; }
+.agy-current { display: flex; align-items: center; gap: 20px; justify-content: space-between; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface, white); margin: 4px 0 24px; }
+.agy-current-copy { display: grid; gap: 7px; min-width: 0; }
+.agy-current-copy strong { font-size: 20px; font-weight: 600; color: var(--ink); letter-spacing: -.35px; overflow-wrap: anywhere; }
+#agy-current-note { color: var(--muted); font-size: var(--font-caption, 12px); }
+.agy-list-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.agy-list-heading h2 { margin: 0; font-size: var(--font-section, 14px); }
+#agy-count { color: var(--muted); margin-left: 5px; font-weight: 400; }
+.agy-list-heading > div, .agy-account-actions { display: flex; align-items: center; gap: 6px; }
+.agy-list-heading button { font-size: var(--font-caption, 12px); }
+.agy-accounts { display: grid; gap: 10px; }
+.agy-account { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, white); }
+.agy-account.is-active { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 3%, var(--surface, white)); }
+.agy-avatar { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface, white)); font-size: 17px; font-weight: 600; }
+.agy-account-identity { flex: 1; min-width: 0; }
+.agy-account-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.agy-account-title strong { font-size: var(--font-body, 13px); font-weight: 600; overflow-wrap: anywhere; }
+.agy-account-email { display: block; color: var(--muted); font-size: var(--font-caption, 12px); overflow-wrap: anywhere; margin-top: 4px; }
+.agy-active { color: var(--accent); font-size: 11px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); padding: 1px 6px; border-radius: 4px; }
+.agy-account-actions > button { min-height: 32px; font-size: var(--font-caption, 12px); }
+.agy-switch { color: var(--accent); }
+.agy-account-actions > .icon { color: var(--muted); box-shadow: none; border-color: transparent; background: transparent; }
+.agy-login-status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, var(--surface, white)); font-size: var(--font-body, 13px); margin-bottom: 14px; }
+.agy-login-status > span { flex: 1; overflow-wrap: anywhere; }
+.agy-login-status > .lucide { width: 16px; color: var(--accent); flex-shrink: 0; }
+.agy-login-status button { font-size: var(--font-caption, 12px); }
+.agy-login-status[data-phase="attention"], .agy-login-status[data-phase="recovery"] { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
+.agy-install { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 18px; color: var(--muted); font-size: var(--font-caption, 12px); }
+.agy-install code { width: 100%; font-size: 12px; overflow-wrap: anywhere; }
+.agy-dialog-note { color: var(--muted); font-size: var(--font-body, 13px); }
+#agy-name-dialog { max-width: 420px; }
+#agy-name-form { margin: 0; }
+#simple-agy-cancel { margin-top: 6px; font-size: 12px; padding: 3px 0; }
+@media (max-width: 600px) {
+  .client-switcher { gap: 1px; } .client-switcher > button { padding-inline: 8px; gap: 5px; font-size: 12px; }
+  .agy-current { padding: 16px; align-items: flex-start; flex-direction: column; gap: 14px; }
+  .agy-current-copy strong { font-size: 18px; }
+  .agy-account { padding: 14px; gap: 10px; flex-wrap: wrap; }
+  .agy-account-identity { flex-basis: calc(100% - 50px); }
+  .agy-account-actions { width: 100%; padding-left: 48px; }
+}

@@ -18,12 +18,12 @@
   function render() {
     if (!state) return;
     if (!changeModePending) applyMode(state.settings?.interfaceMode);
-    if (isGemini()) {
+    if (isAgy()) {
       $('simple-client').value = client; $('codex-setup').hidden = true;
       $('simple-add').querySelector('span').textContent = '添加账号';
       $('simple-add').setAttribute('aria-label', '添加 Google 账号');
       $('open-links').querySelector('span').textContent = mode === 'simple' ? '常用网站' : '全部链接';
-      window.managerGemini?.renderSimple(state); return;
+      window.managerAgy?.renderSimple(state); return;
     }
     $('simple-add').querySelector('span').textContent = '添加 API';
     $('simple-add').setAttribute('aria-label', '添加 API');
@@ -103,7 +103,7 @@
   $('simple-add').onclick = () => $('add').click();
   $('simple-start').onclick = async () => {
     if (busy || actionPending) return;
-    if (isGemini()) { await window.managerGemini?.startSelected(); return; }
+    if (isAgy()) { await window.managerAgy?.startSelected(); return; }
     const id = $('simple-api').value, selectedClient = client;
     if (!state.profiles.some(p => p.id === id && p.hasKey)) return;
     actionPending = true; render(); feedback('正在切换…');

@@ -99,6 +99,34 @@ class VpnClient {
     if (this.expectedProxy) throw new Error('VPN 线路不可用，未回退为直连。请重新连接或断开 VPN。');
     return null;
   }
+  async agyProxy({ timeout = 180000, signal } = {}) {
+    let started = false;
+    try {
+      if (signal?.aborted) throw new Error('已取消启动 agy。');
+      let status = await this.call('status');
+      if (signal?.aborted) throw new Error('已取消启动 agy。');
+      if (status.agyReady && (status.agyPort === 10838 || status.agyPort == null)) return 'http://127.0.0.1:10838';
+      if (!status.agyActive && status.operation !== 'agy') { started = true; status = await this.call('agy'); }
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (status.agyReady) {
+          if (status.agyPort != null && status.agyPort !== 10838) throw new Error('agy 专用代理端口不正确。');
+          return 'http://127.0.0.1:10838';
+        }
+        if (!status.agyActive && status.operation !== 'agy') throw new Error(status.error || 'agy 专用代理未能连接，请重试。');
+        if (signal?.aborted) throw new Error('已取消启动 agy。');
+        await delay(350, undefined, { signal });
+        status = await this.call('status');
+      }
+      throw new Error('agy 专用代理连接超时，请在 VPN 线路详情中重试。');
+    } catch (error) {
+      if (signal?.aborted) {
+        if (started) await this.call('disconnect-agy').catch(() => {});
+        throw new Error('已取消启动 agy。');
+      }
+      throw error;
+    }
+  }
   async close() { await this.call('shutdown'); }
 }
 

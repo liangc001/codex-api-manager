@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 let state, editingId = null, busy = false, metricsBusy = false, noticeTimer;
 let client = 'codex';
 const isClaude = () => client === 'claude';
-const isGemini = () => client === 'gemini';
+const isAgy = () => client === 'agy';
 const isCodex = () => client === 'codex';
 let transferMode, transferPreview, transferClient;
 let editorGeneration = 0, editorKeyChanged = false;
@@ -168,7 +168,7 @@ async function load() {
     $('global-provider-overview').textContent = state.current.provider || '未配置';
   }
   if (!guideInitialized && isCodex()) await reconcileRestartReminder();
-  render(); if (!isGemini()) renderMetrics(state.monitor);
+  render(); if (!isAgy()) renderMetrics(state.monitor);
   if (isCodex() && !restartNeeded) rememberRestartBaseline(state.current.connectionRevision);
   if (!guideInitialized) {
     guideInitialized = true;
@@ -200,7 +200,7 @@ async function selectClient(next) {
 }
 $('client-codex').onclick = () => selectClient('codex');
 $('client-claude').onclick = () => selectClient('claude');
-$('client-gemini').onclick = () => selectClient('gemini');
+$('client-agy').onclick = () => selectClient('agy');
 function metric(label, value, unit) {
   const d = el('div', 'metric'); d.append(el('span', '', label));
   const strong = el('strong', '', value); if (unit) strong.append(el('small', '', unit)); d.append(strong); return d;
@@ -229,16 +229,16 @@ function render() {
   $('client-codex').setAttribute('aria-pressed', String(isCodex()));
   $('client-claude').setAttribute('aria-pressed', String(isClaude()));
   $('help').hidden = !isCodex();
-  $('client-gemini').setAttribute('aria-pressed', String(isGemini()));
-  $('add').querySelector('span').textContent = isGemini() ? '添加账号' : '添加 API';
+  $('client-agy').setAttribute('aria-pressed', String(isAgy()));
+  $('add').querySelector('span').textContent = isAgy() ? '添加账号' : '添加 API';
   $('settings').hidden = !state.settings;
   $('restart-codex').hidden = !window.codexManager;
-  if (isGemini()) {
+  if (isAgy()) {
     if (state.settings && !$('settings-dialog').open) window.managerTheme.apply(state.settings.theme, true);
-    $('restart-codex').title = '打开 Gemini CLI';
-    $('restart-codex').setAttribute('aria-label', '打开 Gemini CLI');
+    $('restart-codex').title = '打开 Antigravity · agy';
+    $('restart-codex').setAttribute('aria-label', '打开 Antigravity · agy');
     $('restart-codex').replaceChildren(icon('terminal'));
-    window.managerGemini?.render(state); renderRestartReminder(); icons(); return;
+    window.managerAgy?.render(state); renderRestartReminder(); icons(); return;
   }
   if ($('api-details').open) renderApiDetails();
   if (state.settings && !$('settings-dialog').open) window.managerTheme.apply(state.settings.theme, true);
@@ -510,7 +510,7 @@ $('undo-delete').onclick = () => run(async () => {
 function refreshOne(p) {
   return run(async () => { notice(`查询 ${p.name}…`); const { result } = await api('refresh', { id: p.id }); notice(result.status === 'ok' ? '用量已更新' : `${p.name}：${result.message}`, result.status === 'error'); });
 }
-$('add').onclick = () => isGemini() ? window.managerGemini?.login() : openEditor();
+$('add').onclick = () => isAgy() ? window.managerAgy?.login() : openEditor();
 async function requestCodexRestart() {
   if (restartPending) throw new Error('Codex 正在重启，请稍候。');
   restartPending = true;
@@ -542,7 +542,7 @@ async function requestCodexRestart() {
 async function restartCodex() {
   if (restartPending) return;
   try {
-    if (isGemini()) { await api('open-gemini-cli', {}); notice('已打开 Gemini CLI。'); return; }
+    if (isAgy()) { await window.managerAgy?.open(); return; }
     if (isClaude()) { await api('open-claude-cli', {}); notice('已打开新的 Claude Code CLI。'); return; }
     const result = await requestCodexRestart();
     if (!result.canceled) {
@@ -673,7 +673,7 @@ function settingsNotice(text, error = false) {
 }
 function renderSettings() {
   const s = state.settings;
-  $('settings-tab-support').hidden = isGemini();
+  $('settings-tab-support').hidden = isAgy();
   $('data-path').value = s.dataDir; $('data-path').title = s.dataDir;
   $('logging-enabled').checked = s.logging;
   $('auto-updates').checked = s.autoUpdates !== false;
@@ -688,7 +688,7 @@ function renderSettings() {
   $('log-path').textContent = s.logDir;
   $('settings-path').textContent = s.settingsFile;
   $('codex-path').textContent = state.configDir;
-  $('client-config-label').textContent = isGemini() ? 'Gemini CLI 配置目录' : isClaude() ? 'Claude Code 配置目录' : 'Codex 配置目录';
+  $('client-config-label').textContent = isAgy() ? 'Antigravity · agy 配置目录' : isClaude() ? 'Claude Code 配置目录' : 'Codex 配置目录';
   $('codex-path').nextElementSibling.title = '打开' + $('client-config-label').textContent;
   $('cache-path').textContent = state.cacheDir;
   settingsNotice(s.warning || '', !!s.warning);
@@ -857,7 +857,7 @@ $('transfer-form').onsubmit = async event => {
   finally { busy = false; $('transfer-form').removeAttribute('aria-busy'); }
 };
 setInterval(async () => {
-  if (metricsBusy || !state || isGemini()) return;
+  if (metricsBusy || !state || isAgy()) return;
   metricsBusy = true;
   const requestedClient = client;
   try { const metrics = await api('metrics'); if (client === requestedClient && document.body.dataset.client === client) renderMetrics(metrics); } catch {} finally { metricsBusy = false; }

@@ -79,8 +79,14 @@ try {
       home: req('node:path').join(directory, 'gemini-fixture'), environment: {} });
     await accounts.init();
     await accounts.saveAccount({ email: 'preserved-google@example.invalid', credentials: { refresh_token: 'synthetic-google-update-token' } }, 'Preserved Google');
+    const { AgyAccounts } = req(base + '/agy.mjs');
+    const agy = new AgyAccounts({ dataDir: directory, codec: await portableCodec(directory), credentials: { owner: async () => 'fixture-owner' } });
+    await agy.init();
+    await agy.saveEntry({ blob: Buffer.from(JSON.stringify({ auth_method: 'consumer', id_token_email: 'preserved-agy@example.invalid',
+      token: { refresh_token: 'synthetic-agy-update-token' } })).toString('base64'), userName: 'antigravity', comment: '', alias: '', persist: 2, flags: 0 }, 'Preserved agy');
   }, data);
   retainedFiles.push(['gemini-accounts.enc', await fs.readFile(path.join(data, 'gemini-accounts.enc'))]);
+  retainedFiles.push(['agy-accounts.enc', await fs.readFile(path.join(data, 'agy-accounts.enc'))]);
   if (!emptyVpn) retainedFiles.push(
     ['vpn/data/portable.key', crypto.randomBytes(32)],
     ['vpn/data/clash.protected', crypto.randomBytes(96)],
