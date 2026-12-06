@@ -1,0 +1,43 @@
+/* Gemini shares the client tabs, typography and portable app workspace. */
+body[data-client="gemini"] :is(.current, .monitor-section, .list-section, #auto-repair-overview, #conflicts) { display: none !important; }
+#gemini-workspace[hidden], #gemini-workspace [hidden], #simple-gemini-cancel[hidden] { display: none !important; }
+body:not([data-client="gemini"]) #gemini-workspace, body[data-interface="simple"] #gemini-workspace { display: none !important; }
+.gemini-current { display: flex; align-items: center; gap: 20px; justify-content: space-between; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface, white); margin: 4px 0 24px; }
+.gemini-current-copy { display: grid; gap: 7px; min-width: 0; }
+.gemini-current-copy strong { font-size: 20px; font-weight: 600; color: var(--ink); letter-spacing: -.35px; overflow-wrap: anywhere; }
+#gemini-current-note { color: var(--muted); font-size: var(--font-caption, 12px); }
+.gemini-list-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.gemini-list-heading h2 { margin: 0; font-size: var(--font-section, 14px); }
+#gemini-count { color: var(--muted); margin-left: 5px; font-weight: 400; }
+.gemini-list-heading > div, .gemini-account-actions { display: flex; align-items: center; gap: 6px; }
+.gemini-list-heading button { font-size: var(--font-caption, 12px); }
+.gemini-accounts { display: grid; gap: 10px; }
+.gemini-account { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, white); }
+.gemini-account.is-active { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 3%, var(--surface, white)); }
+.gemini-avatar { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface, white)); font-size: 17px; font-weight: 600; }
+.gemini-account-identity { flex: 1; min-width: 0; }
+.gemini-account-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gemini-account-title strong { font-size: var(--font-body, 13px); font-weight: 600; overflow-wrap: anywhere; }
+.gemini-account-email { display: block; color: var(--muted); font-size: var(--font-caption, 12px); overflow-wrap: anywhere; margin-top: 4px; }
+.gemini-active { color: var(--accent); font-size: 11px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); padding: 1px 6px; border-radius: 4px; }
+.gemini-account-actions > button { min-height: 32px; font-size: var(--font-caption, 12px); }
+.gemini-switch { color: var(--accent); }
+.gemini-account-actions > .icon { color: var(--muted); box-shadow: none; border-color: transparent; background: transparent; }
+.gemini-login-status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, var(--surface, white)); font-size: var(--font-body, 13px); margin-bottom: 14px; }
+.gemini-login-status > span { flex: 1; overflow-wrap: anywhere; }
+.gemini-login-status > .lucide { width: 16px; color: var(--accent); flex-shrink: 0; }
+.gemini-login-status button { font-size: var(--font-caption, 12px); }
+.gemini-install { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 18px; color: var(--muted); font-size: var(--font-caption, 12px); }
+.gemini-install code { width: 100%; font-size: 12px; overflow-wrap: anywhere; }
+.gemini-dialog-note { color: var(--muted); font-size: var(--font-body, 13px); }
+#gemini-name-dialog { max-width: 420px; }
+#gemini-name-form { margin: 0; }
+#simple-gemini-cancel { margin-top: 6px; font-size: 12px; padding: 3px 0; }
+@media (max-width: 600px) {
+  .client-switcher { gap: 1px; } .client-switcher > button { padding-inline: 8px; gap: 5px; font-size: 12px; }
+  .gemini-current { padding: 16px; align-items: flex-start; flex-direction: column; gap: 14px; }
+  .gemini-current-copy strong { font-size: 18px; }
+  .gemini-account { padding: 14px; gap: 10px; flex-wrap: wrap; }
+  .gemini-account-identity { flex-basis: calc(100% - 50px); }
+  .gemini-account-actions { width: 100%; padding-left: 48px; }
+}

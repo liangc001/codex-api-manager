@@ -12,7 +12,7 @@
 <p align="center">
   <strong>API 切换台 · Codex 与 Claude Code 的连接管理工具。</strong><br>
   集中管理 URL 与 Key，一键切换连接，查看用量与本机请求。<br>
-  Windows 便携工具 · 支持 Codex App、Codex CLI 和 Claude Code CLI
+  Windows 便携工具 · 支持 Codex、Claude Code 和 Gemini CLI
 </p>
 
 <p align="center">
@@ -56,6 +56,12 @@
 点「切换」后重新打开 Claude Code CLI。工具只更新 Claude 的用户 `settings.json`（默认在 `~/.claude`，也支持 `CLAUDE_CONFIG_DIR`），与 Codex 配置分开。若终端、项目或组织策略设置了自己的网关或认证，以 Claude Code 实际加载的配置为准。可用面板里的撤销按钮恢复上一次切换，也可以按需导入或导出 Claude API。
 
 便携档案与切换备份加密保存在工具的 `data` 目录。Claude Code 为读取网关凭据会在自己的用户设置中保存 Key；导出的配置也包含 Key。此入口仅适用于 CLI，不配置 Claude Desktop。
+
+## Gemini CLI · Google 账号
+
+顶部切到 **Gemini CLI**，可以保存当前 Google 登录、添加多个账号、重命名和移除，并一键切换。**添加账号**会打开 Gemini 官方终端，在浏览器中完成 Google 登录后自动保存；无需向本工具填写 Google 密码。简洁版选择账号后点 **启动**，会切换并打开终端。需要先安装 [Gemini CLI](https://github.com/google-gemini/gemini-cli#installation)。
+
+切换前退出正在运行的 Gemini CLI，再打开新终端使用；检测到旧进程时会保留当前登录并提示。账号和 Token 加密存放在工具旁的 `data/gemini-accounts.enc`，与 Codex、Claude 的 API 配置独立；本入口仅管理 Google 登录，不展示 API Key 或虚构用量。详见 [Gemini 账号说明](docs/gemini.md)。
 
 ## 日常操作，集中完成
 

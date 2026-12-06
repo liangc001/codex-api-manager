@@ -1,9 +1,9 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.65",
+  "version": "1.0.66",
   "private": true,
   "type": "module",
-  "description": "Local Windows API switchboard for Codex and Claude Code",
+  "description": "Windows API switchboard for Codex and Claude Code, with Gemini CLI Google accounts",
   "author": "API Switchboard",
   "main": "desktop/main.cjs",
   "scripts": {
@@ -49,8 +49,10 @@
       "desktop/access-preload.cjs",
       "desktop/access-memory.cjs",
       "desktop/vpn-bundle.cjs",
+      "desktop/gemini-cli.cjs",
       "core.mjs",
       "claude.mjs",
+      "gemini.mjs",
       "monitor.mjs",
       "storage.mjs",
       "portable.mjs",

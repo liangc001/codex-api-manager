@@ -18,6 +18,7 @@ if (!password) throw new Error('Supply the startup password in API_SWITCHBOARD_Q
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'switchboard-update-access-'));
 const target = path.join(root, 'renamed-switchboard.exe'), data = path.join(root, 'data');
 const env = { ...process.env, CODEX_HOME: path.join(root, 'codex'), CLAUDE_CONFIG_DIR: path.join(root, 'claude'),
+  GEMINI_CLI_HOME: path.join(root, 'gemini-home'),
   CODEX_MANAGER_TEST_DATA: data, PORTABLE_EXECUTABLE_DIR: root, PORTABLE_EXECUTABLE_FILE: target };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.API_SWITCHBOARD_QA_UNLOCK_PASSWORD;
@@ -70,6 +71,16 @@ try {
       { id: 'fixture-home', name: 'Preserved shortcut', url: 'https://example.invalid/', group: 'tools', pinned: true, note: '' },
     ] }))],
   ];
+  await app.evaluate(async ({ app }, directory) => {
+    const req = process.mainModule.require, base = app.getAppPath();
+    const { GeminiAccounts } = req(base + '/gemini.mjs');
+    const { portableCodec } = req(base + '/portable.mjs');
+    const accounts = new GeminiAccounts({ dataDir: directory, codec: await portableCodec(directory),
+      home: req('node:path').join(directory, 'gemini-fixture'), environment: {} });
+    await accounts.init();
+    await accounts.saveAccount({ email: 'preserved-google@example.invalid', credentials: { refresh_token: 'synthetic-google-update-token' } }, 'Preserved Google');
+  }, data);
+  retainedFiles.push(['gemini-accounts.enc', await fs.readFile(path.join(data, 'gemini-accounts.enc'))]);
   if (!emptyVpn) retainedFiles.push(
     ['vpn/data/portable.key', crypto.randomBytes(32)],
     ['vpn/data/clash.protected', crypto.randomBytes(96)],
@@ -117,6 +128,9 @@ try {
   stopTestCopy();
   app = await electron.launch({ executablePath: newRuntime, env, timeout: 60000 });
   const main = await managerWindow(app, password);
+  const google = await main.evaluate(() => window.codexManager.request('state', { client: 'gemini' }));
+  assert.equal(google.accounts[0].email, 'preserved-google@example.invalid');
+  assert.ok(!JSON.stringify(google).includes('synthetic-google-update-token'));
   await main.waitForFunction(() => document.querySelector('#count')?.textContent === '1');
   await main.locator('#quick-links-list').getByRole('link', { name: /Preserved shortcut/ }).waitFor();
   if (emptyVpn) {

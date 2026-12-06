@@ -26,6 +26,7 @@ let storage;
 let transfer;
 let claudeTransfer;
 let claudeMonitor;
+let gemini, geminiCli;
 let sessionRepair;
 let autoSessionRepair;
 let finishingQuit = false;
@@ -65,10 +66,11 @@ function trayAction(action, id, client) {
   showWindow();
   if (!quitRequested && window && !window.webContents.isDestroyed()) window.webContents.send('manager:tray-action', { action, id, client });
 }
-let codexTrayState, claudeTrayState, vpnTrayState, vpnTraySignature;
+let codexTrayState, claudeTrayState, geminiTrayState, vpnTrayState, vpnTraySignature;
 function renderTray(state, client = 'codex') {
   if (!tray || tray.isDestroyed()) return;
   if (client === 'claude') claudeTrayState = state; else if (client === 'codex') codexTrayState = state;
+  else if (client === 'gemini') geminiTrayState = state;
   const current = codexTrayState?.profiles.find(p => p.active);
   tray.setToolTip(displayName + (current ? ` · ${current.name}` : ''));
   function group(profiles, target) {
@@ -89,8 +91,13 @@ function renderTray(state, client = 'codex') {
     { label: '打开主窗口', click: showWindow },
     { label: '切换 Codex API', submenu: group(codexTrayState?.profiles, 'codex') },
     { label: '切换 Claude API', submenu: group(claudeTrayState?.profiles, 'claude') },
+    { label: '切换 Gemini 账号', submenu: geminiTrayState?.accounts.length ? geminiTrayState.accounts.map(account => ({
+      label: account.name.replace(/&/g, '&&'), type: 'checkbox', checked: account.active,
+      click: () => trayAction('gemini-switch', account.id, 'gemini'),
+    })) : [{ label: '暂无 Google 账号', enabled: false }] },
     { label: '重启 Codex', click: () => trayAction('restart') },
     { label: '打开 Claude Code CLI', click: () => trayAction('restart', undefined, 'claude') },
+    { label: '打开 Gemini CLI', click: () => trayAction('restart', undefined, 'gemini') },
     { label: 'VPN', submenu: [
       { label: '查看 VPN', click: () => trayAction('vpn') },
       { label: netState?.proxyPort ? ['已连接', netState.country, netState.latencyMs != null ? netState.latencyMs + ' ms' : null].filter(Boolean).join(' · ') : '未连接', enabled: false },
@@ -234,11 +241,27 @@ else {
     const claude = new ClaudeManager({ dataDir: manager.dataDir, codec: manager.codec });
     await claude.init();
     claude.storage = storage;
+    const { GeminiAccounts, googleIdentity } = await import('../gemini.mjs');
+    const { GeminiCli } = require('./gemini-cli.cjs');
+    gemini = new GeminiAccounts({ dataDir: manager.dataDir, codec: manager.codec, running: () => geminiCli.running(),
+      identify: tokens => googleIdentity(tokens, forPartition('gemini-identity')) });
+    geminiCli = new GeminiCli({ root: path.join(dataRoot, 'cache/gemini-login'), home: path.dirname(gemini.home), accounts: gemini,
+      proxyEnvironment: async () => childProxyEnvironment(await vpn.proxyUrl()) });
+    await gemini.init();
+    let geminiInstallation, geminiCheckedAt = 0, geminiPolling = false;
+    const geminiState = async () => {
+      const login = await geminiCli.pollLogin();
+      if (Date.now() - geminiCheckedAt > 30000) { geminiInstallation = await geminiCli.installed(); geminiCheckedAt = Date.now(); }
+      const accountState = await gemini.state();
+      renderTray(accountState, 'gemini');
+      return { ...accountState, login, installed: geminiInstallation, profiles: [], current: {},
+        settings: storage.state(), dataDir: manager.dataDir, cacheDir: app.getPath('userData'), secretProtection: 'portable' };
+    };
     claudeMonitor = new ClaudeMonitor(claude, { requester: createMonitorRequester({ fetch: forPartition('claude-monitor-network') }) });
     await claudeMonitor.recover().catch(() => { claudeMonitor.recoveryWarning = 'Claude 监控配置未自动恢复，请检查 Claude 用户设置并重新打开工具。'; });
-    transfer = new TransferService(manager, controller.monitor, { protectedHomes: [claude.home] });
+    transfer = new TransferService(manager, controller.monitor, { protectedHomes: [claude.home, gemini.home] });
     claudeTransfer = new TransferService(claude, claudeMonitor, { format: 'claude-code-api-manager', validate: claudeProfile,
-      serialize: ({ name, url, model, auth, adapter }) => ({ name, url, model, auth, adapter: adapter ?? 'auto' }), protectedHomes: [manager.home] });
+      serialize: ({ name, url, model, auth, adapter }) => ({ name, url, model, auth, adapter: adapter ?? 'auto' }), protectedHomes: [manager.home, gemini.home] });
     const { SessionRepair } = await import('../session-repair.mjs');
     sessionRepair = new SessionRepair(manager);
     const { AutoSessionRepair } = await import('../auto-session-repair.mjs');
@@ -261,6 +284,7 @@ else {
       try {
         if (typeof route !== 'string' || JSON.stringify(data ?? {}).length > 32000) throw new Error('请求格式不正确。');
         const input = data || {};
+        if (input.client !== undefined && !['codex', 'claude', 'gemini'].includes(input.client)) throw new Error('客户端类型无效。');
         const isClaude = input.client === 'claude';
         const targetManager = isClaude ? claude : manager, targetMonitor = isClaude ? claudeMonitor : controller.monitor;
         if (route === 'login-status') return { enabled: requiresAccess, remembered: !!await accessMemory?.trusted() };
@@ -274,6 +298,26 @@ else {
         if (quitRequested) throw new Error('程序正在等待请求完成并退出。');
         if (route === 'check-update') return await updater.check();
         if (updater.status.phase === 'installing') throw new Error('软件正在安装更新，请稍候。');
+        if ((route === 'state' && input.client === 'gemini') || route === 'gemini-state') return gemini.exclusive(geminiState);
+        if (route === 'gemini-install-guide') { await shell.openExternal('https://github.com/google-gemini/gemini-cli#installation'); return { ok: true }; }
+        const geminiActions = {
+          'gemini-login': () => geminiCli.beginLogin(input.name),
+          'gemini-cancel-login': () => geminiCli.cancelLogin(),
+          'gemini-save-current': () => gemini.saveCurrent(input.name),
+          'gemini-switch': () => gemini.switchTo(input.id),
+          'gemini-restore': () => gemini.restore(),
+          'gemini-rename': () => gemini.rename(input.id, input.name),
+          'gemini-remove': () => gemini.remove(input.id),
+          'open-gemini-cli': () => geminiCli.open(),
+        };
+        if (Object.hasOwn(geminiActions, route)) return gemini.exclusive(async () => {
+          const result = await geminiActions[route]();
+          if (route !== 'gemini-login') geminiCli.completed = null;
+          return { ok: true, result };
+        });
+        if (input.client === 'gemini' && ['read-key', 'save', 'delete', 'undo-delete', 'favorite', 'switch', 'restore', 'import', 'refresh',
+          'metrics', 'monitor', 'list-models', 'test-connection', 'export-diagnostics', 'preview-import', 'apply-import', 'export-profiles', 'discard-import', 'restart-codex'].includes(route))
+          throw new Error('Gemini CLI 这里只管理 Google 登录账号。');
         if (route === 'codex-installation') return await codexInstaller.check(input.refresh === true);
         if (route === 'install-codex') return await codexInstaller.start();
         if (route === 'codex-official-page') { await shell.openExternal(OFFICIAL_PAGE); return { ok: true }; }
@@ -477,7 +521,7 @@ else {
             defaultPath: path.join(executableDir, isClaude ? 'claude-api-diagnostics.json' : 'codex-api-diagnostics.json'), filters: [{ name: '诊断信息', extensions: ['json'] }] });
           if (chosen.canceled) return { canceled: true };
           const { exportDiagnostics } = await import('../support.mjs');
-          await targetManager.exclusive(() => exportDiagnostics(chosen.filePath, targetManager, storage, targetMonitor, app.getVersion(), [isClaude ? manager.home : claude.home]));
+          await targetManager.exclusive(() => exportDiagnostics(chosen.filePath, targetManager, storage, targetMonitor, app.getVersion(), [isClaude ? manager.home : claude.home, gemini.home]));
           await storage.record('operation', { operation: route, outcome: 'ok' });
           return { ok: true };
         }
@@ -526,7 +570,7 @@ else {
           return { ok: true, result };
         }
         if (route === 'open-directory') {
-          const folders = { data: manager.dataDir, logs: storage.logDir, config: targetManager.home, settings: storage.root, cache: app.getPath('userData') };
+          const folders = { data: manager.dataDir, logs: storage.logDir, config: input.client === 'gemini' ? gemini.home : targetManager.home, settings: storage.root, cache: app.getPath('userData') };
           if (!Object.hasOwn(folders, input.kind)) throw new Error('目录类型无效。');
           await fs.mkdir(folders[input.kind], { recursive: true });
           if (await shell.openPath(folders[input.kind])) throw new Error('无法打开文件夹。');
@@ -590,6 +634,13 @@ else {
     ensureTray();
     renderTray(await controller.state());
     await claude.state().then(s => renderTray(s, 'claude')).catch(() => {});
+    renderTray(await gemini.state(), 'gemini');
+    setInterval(async () => {
+      if (quitRequested || geminiPolling || !geminiCli.sessions.size) return;
+      geminiPolling = true;
+      try { await gemini.exclusive(() => geminiCli.pollLogin()); }
+      catch {} finally { geminiPolling = false; }
+    }, 2000).unref();
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event, url) => { if (url !== trustedPage) event.preventDefault(); });
     window.webContents.on('will-attach-webview', event => event.preventDefault());
@@ -642,6 +693,7 @@ app.on('before-quit', event => {
     const wasMonitoring = controller?.monitor.enabled;
     const wasClaudeMonitoring = claudeMonitor?.enabled;
     transfer?.discard(); claudeTransfer?.discard(); await controller?.monitor.shutdown();
+    if (gemini) await gemini.exclusive(() => geminiCli.close());
     if (claudeMonitor) await claudeMonitor.manager.exclusive(() => claudeMonitor.shutdown());
     vpnQuitFailed = false;
     try { await vpn?.close(); }

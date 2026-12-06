@@ -36,4 +36,9 @@ startup-access.bin
 release-password.txt
 bootstrap.enc
 links.json
+gemini-accounts.enc
+gemini-switch-recovery.enc
+oauth_creds.json
+google_accounts.json
+.gemini/
 archive/
