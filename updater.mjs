@@ -71,8 +71,8 @@ try {
     catch { if ([DateTime]::UtcNow -ge $deadline) { throw }; Start-Sleep -Milliseconds 500 }
   }
   [IO.File]::Move($staged, $target)
-  $null = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Hidden -PassThru
   @{ status = 'installed'; version = $job.version } | ConvertTo-Json -Compress | Set-Content -LiteralPath $result -Encoding UTF8
+  $null = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Hidden -PassThru
 } catch {
   if ($moved) {
     if (Test-Path -LiteralPath $target) { [IO.File]::Delete($target) }
@@ -190,16 +190,21 @@ export class Updater {
     helper.unref();
   }
   async cleanCompleted() {
+    let installed = false;
     for (const name of await fs.readdir(this.root).catch(() => [])) {
       if (!/^[a-f0-9-]{36}$/.test(name)) continue;
       const dir = path.join(this.root, name);
-      if (!(await fs.lstat(dir)).isDirectory() || (await fs.lstat(dir)).isSymbolicLink()) continue;
       try {
+        if (!(await fs.lstat(dir)).isDirectory()) continue;
         const result = JSON.parse((await fs.readFile(path.join(dir, 'result.json'), 'utf8')).replace(/^\uFEFF/, ''));
         if (result.status !== 'installed' || result.version !== this.version) continue;
-        for (const file of ['job.json', 'job.json.ready', 'job.json.helper-ready', 'launcher.vbs', 'app.exe', 'previous.exe', 'result.json']) await fs.rm(path.join(dir, file), { force: true });
+        // A successful unlink makes the notice available only once across launches.
+        await fs.unlink(path.join(dir, 'result.json'));
+        installed = true;
+        for (const file of ['job.json', 'job.json.ready', 'job.json.helper-ready', 'launcher.vbs', 'app.exe', 'previous.exe']) await fs.rm(path.join(dir, file), { force: true });
         await fs.rmdir(dir);
       } catch {}
     }
+    return installed;
   }
 }

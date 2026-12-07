@@ -134,9 +134,10 @@ test('Windows updater waits for readiness, replaces only the EXE and restores it
     assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
     assert.equal(await fs.readFile(target, 'utf8'), mode === 'success' ? bytes.toString() : 'original-executable', result.stdout);
     assert.equal(await fs.readFile(path.join(data, 'profiles.json'), 'utf8'), 'private-fixture-do-not-touch');
-    if (mode === 'success') {
-      updater.version = '1.0.25'; await updater.cleanCompleted(); assert.deepEqual(await fs.readdir(updater.root), []);
-    }
+    updater.version = '1.0.25';
+    assert.equal(await updater.cleanCompleted(), mode === 'success');
+    assert.equal(await updater.cleanCompleted(), false);
+    if (mode === 'success') assert.deepEqual(await fs.readdir(updater.root), []);
   }
 });
 

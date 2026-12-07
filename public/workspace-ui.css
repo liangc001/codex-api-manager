@@ -574,3 +574,24 @@ dialog#settings-dialog { width: min(740px, calc(100% - 32px)); padding: 0; overf
   .settings-nav .lucide { display: none; }
   .settings-nav button { white-space: normal; }
 }
+#update-complete-toast {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 25;
+  display: flex;
+  width: min(390px, calc(100vw - 32px));
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  box-shadow: 0 5px 18px #0002;
+  pointer-events: none;
+}
+#update-complete-toast[hidden] { display: none; }
+#update-complete-toast > .lucide { color: var(--accent); width: 16px; height: 16px; flex: none; margin-top: 2px; }
+#update-complete-toast > div { flex: 1; min-width: 0; font-size: var(--font-body, 13px); }
+#update-complete-toast p { margin: 3px 0 0; font-size: var(--font-caption, 12px); color: var(--muted); overflow-wrap: anywhere; }
+#update-complete-details { pointer-events: auto; white-space: nowrap; padding: 3px 0; font-size: 12px; color: var(--accent); }

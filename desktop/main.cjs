@@ -294,7 +294,8 @@ else {
     updater = new Updater({ version: app.getVersion(), root: path.join(dataRoot, 'cache', 'updates'),
       target: app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE ? process.env.PORTABLE_EXECUTABLE_FILE : null,
       fetcher: forPartition('codex-update-network') });
-    await updater.cleanCompleted();
+    const { updateNotice } = require('../package.json');
+    let noticeScanUntil, nextNoticeScan = 0, noticeShown = false;
     const { UsageSchedule, usageRefreshIntervals } = await import('../usage-schedule.mjs');
     usageSchedule = new UsageSchedule(async signal => {
       const paused = () => signal.aborted || quitRequested || updater.status.phase === 'installing';
@@ -339,6 +340,20 @@ else {
         }
         if (route === 'metrics') return targetMonitor.summary();
         if (route === 'update-status') return updater.state();
+        if (route === 'update-completion-notice') {
+          if (noticeShown || !app.isPackaged || !window.isVisible() || updateNotice?.version !== app.getVersion()) return {};
+          const now = Date.now();
+          noticeScanUntil ??= now + 20_000;
+          if (now > noticeScanUntil || now < nextNoticeScan) return {};
+          nextNoticeScan = now + 2000;
+          if (!await updater.cleanCompleted()) return {};
+          noticeShown = true;
+          return { notice: updateNotice };
+        }
+        if (route === 'update-release-notes') {
+          await shell.openExternal('https://github.com/liangc001/codex-api-manager/releases/tag/v' + app.getVersion());
+          return { ok: true };
+        }
         if (route === 'cancel-update') return await updater.cancelDownload();
         if (quitRequested) throw new Error('程序正在等待请求完成并退出。');
         if (route === 'check-update') return await updater.check();

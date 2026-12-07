@@ -18,6 +18,14 @@
   <script src="./app.js" defer></script>
 </head>
 <body>
+  <aside id="update-complete-toast" hidden>
+    <i data-lucide="circle-check" aria-hidden="true"></i>
+    <div role="status">
+      <strong id="update-complete-title"></strong>
+      <p id="update-complete-summary"></p>
+    </div>
+    <button id="update-complete-details" type="button" class="plain">查看详情<i data-lucide="arrow-up-right" aria-hidden="true"></i></button>
+  </aside>
   <template id="usage-refresh-template">
     <label class="usage-refresh-picker">
       <span>自动刷新</span>

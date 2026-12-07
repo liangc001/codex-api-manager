@@ -1034,8 +1034,31 @@ $('cancel-update').onclick = async () => {
 async function pollUpdate() {
   if (!window.codexManager || updatePollBusy) return;
   updatePollBusy = true;
-  try { renderUpdate(await api('update-status')); } catch {} finally { updatePollBusy = false; }
+  try {
+    renderUpdate(await api('update-status'));
+    if (!document.hidden && state && !guideStep && !document.querySelector('dialog[open]')) await pollUpdateCompletion();
+  } catch {} finally { updatePollBusy = false; }
 }
+const updateCompleteToast = $('update-complete-toast');
+let updateCompletionShown = false, updateCompletionTimer;
+function hideUpdateCompletion() {
+  clearTimeout(updateCompletionTimer);
+  updateCompleteToast.hidden = true;
+}
+async function pollUpdateCompletion() {
+  if (updateCompletionShown) return;
+  const { notice: completion } = await api('update-completion-notice');
+  if (!completion) return;
+  updateCompletionShown = true;
+  $('update-complete-title').textContent = '已更新至 ' + completion.version;
+  $('update-complete-summary').textContent = completion.summary;
+  updateCompleteToast.hidden = false;
+  updateCompletionTimer = setTimeout(hideUpdateCompletion, 8000);
+}
+$('update-complete-details').onclick = async () => {
+  try { await api('update-release-notes'); hideUpdateCompletion(); }
+  catch (error) { notice(error.message, true); }
+};
 if (window.codexManager) { pollUpdate(); setInterval(pollUpdate, 1000); }
 else $('update-settings').hidden = true;
 icons(); load().catch(e => notice(e.message, true));

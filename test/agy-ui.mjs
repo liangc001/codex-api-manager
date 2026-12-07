@@ -53,10 +53,14 @@ try {
       if (app.agyQA.quotaMode === 'block') return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('已取消')), { once: true }));
       if (app.agyQA.quotaMode === 'error') throw new Error('额度查询超时，请检查 agy 专用代理后重试。');
       return { response: 'must-not-show-raw-response', command: { name: 'usage', data: { groups: [
-        { name: 'Gemini', buckets: [ { id: 'pro', name: 'Gemini Pro', window: '5h', remaining_fraction: .72, reset_time: '2030-01-01T00:00:00Z' },
-          { id: 'flash', name: 'Gemini Flash', window: 'weekly', remaining_fraction: 1, reset_time: null } ] },
-        { name: 'Claude', buckets: [ { id: 'claude', name: 'Claude Sonnet', window: '5h', remaining_fraction: .08, reset_time: '2030-01-01T01:00:00Z' },
-          { id: 'other', name: '其他额度', remaining_fraction: null } ] },
+        { name: 'Gemini Models', buckets: [
+          { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: .72, reset_time: null },
+          { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 1, reset_time: '2030-01-01T00:00:00Z' },
+        ] },
+        { name: 'Claude and GPT models', buckets: [
+          { id: '3p-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 1, reset_time: null },
+          { id: '3p-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0, reset_time: '2030-01-01T01:00:00Z' },
+        ] },
       ] } } };
     };
     VpnClient.prototype.agyProxy = async ({ signal } = {}) => {
@@ -94,7 +98,10 @@ try {
   await until(async () => await page.locator('.agy-account').count() === 1);
   await page.locator('#agy-refresh-quota').click();
   await page.locator('.agy-quota-label strong').filter({ hasText: /^72%$/ }).waitFor();
-  assert.equal(await page.getByRole('meter', { name: 'Gemini Pro剩余额度' }).getAttribute('aria-valuenow'), '72');
+  const summary = page.locator('.agy-account.is-active .agy-account-quota');
+  await summary.getByText('Gemini · 5 小时 100% / 每周 72%', { exact: true }).waitFor();
+  await summary.getByText('Claude / GPT · 5 小时 0% / 每周 100%', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('meter', { name: 'Weekly Limit Remaining剩余额度' }).first().getAttribute('aria-valuenow'), '72');
   assert.ok(!(await page.locator('#agy-workspace').textContent()).includes('must-not-show-raw-response'));
   const stableMenu = page.locator('.agy-more > summary').first();
   await stableMenu.click(); await stableMenu.focus();
@@ -154,6 +161,7 @@ try {
   assert.equal(state.currentEmail, 'personal@example.invalid');
   assert.equal(await page.locator('#simple-agy-quota').isVisible(), true);
   assert.ok((await page.locator('#simple-agy-quota-text').textContent()).includes('72%'));
+  assert.ok((await page.locator('#simple-agy-quota-text').textContent()).includes('Claude / GPT · 5 小时 0% / 每周 100%'));
   for (const marker of ['synthetic-personal', 'synthetic-team', 'blob', 'refresh_token']) assert.ok(!JSON.stringify(state).includes(marker));
   await page.locator('#simple-client').selectOption('codex');
   await until(async () => await page.locator('body').getAttribute('data-client') === 'codex');

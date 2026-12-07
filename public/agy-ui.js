@@ -8,14 +8,22 @@
   const text = (id, value) => { $(id).textContent = value; $(id).hidden = !value; };
   const percent = value => value == null ? '未提供' : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value * 100) + '%';
   const time = value => new Date(value).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const quotaWindow = value => ({ '5h': '5 小时', 'pt5h': '5 小时', five_hour: '5 小时', weekly: '每周', week: '每周', '7d': '7 天',
-    daily: '每日', day: '每日', '24h': '24 小时', monthly: '每月', month: '每月' })[String(value).toLowerCase()] || '';
+  const quotaWindows = new Map(Object.entries({
+    '5h': '5 小时', pt5h: '5 小时', five_hour: '5 小时',
+    daily: '每日', day: '每日', '24h': '24 小时',
+    weekly: '每周', week: '每周', '7d': '7 天', monthly: '每月', month: '每月',
+  }));
+  const windowOrder = new Map([...new Set(quotaWindows.values())].map((label, index) => [label, index]));
+  const quotaWindow = value => quotaWindows.get(String(value).toLowerCase()) || '';
+  const groupLabels = new Map([['Gemini Models', 'Gemini'], ['Claude and GPT models', 'Claude / GPT']]);
+  const bucketLabel = bucket => quotaWindow(bucket.window) || bucket.name;
   function quotaSummary(quota) {
-    return (quota?.groups || []).slice(0, 2).map(group => {
-      const known = group.buckets.filter(bucket => bucket.remaining != null);
-      const bucket = known.reduce((lowest, item) => !lowest || item.remaining < lowest.remaining ? item : lowest, null) || group.buckets[0];
-      return bucket ? bucket.name + ' ' + percent(bucket.remaining) : '';
-    }).filter(Boolean).join(' · ');
+    return (quota?.groups || []).filter(group => group.buckets.length).map(group => {
+      const buckets = [...group.buckets].sort((a, b) =>
+        (windowOrder.get(bucketLabel(a)) ?? windowOrder.size) - (windowOrder.get(bucketLabel(b)) ?? windowOrder.size));
+      const values = buckets.map(bucket => bucketLabel(bucket) + ' ' + percent(bucket.remaining));
+      return (groupLabels.get(group.name) || group.name) + ' · ' + values.join(' / ');
+    });
   }
   function renderQuota(value) {
     const status = value.quotaState || {}, querying = quotaWorking || status.busy;
@@ -72,7 +80,9 @@
       if (account.name !== account.email) identity.append(el('span', 'agy-account-email', account.email));
       const summary = el('div', 'agy-account-quota');
       if (account.quota) {
-        summary.append(el('span', '', quotaSummary(account.quota) || '官方未提供额度明细'));
+        const groups = quotaSummary(account.quota);
+        for (const group of groups) summary.append(el('span', '', group));
+        if (!groups.length) summary.append(el('span', '', '官方未提供额度明细'));
         const stamp = el('span', 'agy-account-quota-time', '上次查询 ' + time(account.quota.checkedAt));
         if (account.quota.stale || !account.active) stamp.classList.add('is-stale');
         summary.append(stamp);
@@ -150,7 +160,7 @@
     const quota = selected?.active || selectedId === 'current' ? value.currentQuota : selected?.quota;
     $('simple-agy-quota').hidden = false;
     $('simple-agy-quota-text').textContent = (quota && (quota.stale || (selected && !selected.active)) ? '上次查询 · ' : '') +
-      (quotaSummary(quota) || (selected && !selected.active ? '切换后可查询额度' : '查看剩余额度'));
+      (quotaSummary(quota).join(' ｜ ') || (selected && !selected.active ? '切换后可查询额度' : '查看剩余额度'));
     $('simple-agy-quota-text').title = quota ? '上次查询 ' + time(quota.checkedAt) : '';
     $('simple-agy-refresh').disabled = locked || !(selected?.active || selectedId === 'current') || !value.quotaState?.canRefresh || value.installed === false;
     $('simple-agy-quota-cancel').hidden = !quotaWorking && !value.quotaState?.busy;

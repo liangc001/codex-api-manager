@@ -1,6 +1,10 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.73",
+  "version": "1.0.74",
+  "updateNotice": {
+    "version": "1.0.74",
+    "summary": "Antigravity 额度按模型组显示，5 小时和周额度一目了然。"
+  },
   "private": true,
   "type": "module",
   "description": "Windows API switchboard for Codex and Claude Code, with Antigravity CLI Google accounts",
