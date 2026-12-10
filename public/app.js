@@ -58,19 +58,15 @@ function setRestartNeeded(value) {
   renderRestartReminder();
 }
 async function reconcileRestartReminder() {
-  if (!restartNeeded || !window.codexManager || restartStatusBusy || restartPending) return;
-  // Old releases had only a sticky flag, with no evidence that a restart is still pending.
-  if (!restartChangedAt || state?.current.connectionRevision === restartBaseline) {
-    setRestartNeeded(false); return;
-  }
+  if (!window.codexManager || !state || !isCodex() || document.hidden || !restartNeeded || busy || restartStatusBusy || restartPending) return;
   restartStatusBusy = true;
   const checkedAt = restartChangedAt;
   try {
     const status = await api('codex-status');
-    if (restartChangedAt === checkedAt && (status.running === false || (Number.isFinite(status.startedAt) && status.startedAt >= checkedAt))) setRestartNeeded(false);
+    if (!isCodex() || busy || restartPending || restartChangedAt !== checkedAt) return;
+    if (status.running === false || (Number.isFinite(status.startedAt) && status.startedAt >= checkedAt)) setRestartNeeded(false);
   } catch {} finally { restartStatusBusy = false; }
 }
-window.addEventListener('focus', () => { if (state && !busy) reconcileRestartReminder(); });
 function errorHint(message) {
   if (/401|Key 无效|认证失败/.test(message)) return '检查 Key、服务商地址和所属分组。';
   if (/403|权限/.test(message)) return '在服务商后台检查 Key 的调用或查询权限。';
@@ -173,7 +169,11 @@ async function load() {
     providerButton.title = state.current.provider ? `当前入口：${state.current.provider}` : '切换全局入口';
     $('global-provider-overview').textContent = state.current.provider || '未配置';
   }
-  if (!guideInitialized && isCodex()) await reconcileRestartReminder();
+  if (!guideInitialized && isCodex() && restartNeeded) {
+    // At startup the loaded revision can also retire a stale or legacy reminder.
+    if (!restartChangedAt || state.current.connectionRevision === restartBaseline) setRestartNeeded(false);
+    else await reconcileRestartReminder();
+  }
   render(); if (!isAgy()) renderMetrics(state.monitor);
   if (isCodex() && !restartNeeded) rememberRestartBaseline(state.current.connectionRevision);
   if (!guideInitialized) {
@@ -1059,6 +1059,11 @@ $('update-complete-details').onclick = async () => {
   try { await api('update-release-notes'); hideUpdateCompletion(); }
   catch (error) { notice(error.message, true); }
 };
-if (window.codexManager) { pollUpdate(); setInterval(pollUpdate, 1000); }
+if (window.codexManager) {
+  pollUpdate(); setInterval(pollUpdate, 1000);
+  window.addEventListener('focus', reconcileRestartReminder);
+  document.addEventListener('visibilitychange', reconcileRestartReminder);
+  setInterval(reconcileRestartReminder, 5000);
+}
 else $('update-settings').hidden = true;
 icons(); load().catch(e => notice(e.message, true));

@@ -1,9 +1,9 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.74",
+  "version": "1.0.75",
   "updateNotice": {
-    "version": "1.0.74",
-    "summary": "Antigravity 额度按模型组显示，5 小时和周额度一目了然。"
+    "version": "1.0.75",
+    "summary": "手动重启 Codex 后，「配置待生效」提醒会自动收起。"
   },
   "private": true,
   "type": "module",

@@ -15,7 +15,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#count').textContent === '0');
   await page.locator('#close-guide').click();
   await app.evaluate(({ app, dialog }, output) => {
-    app.supportTest = { calls: 0, response: 0, error: false, saved: false, dialogs: [], restarts: 0, running: true, startedAt: 1 };
+    app.supportTest = { calls: 0, response: 0, error: false, saved: false, dialogs: [], restarts: 0, probes: 0, running: true, startedAt: 1 };
     dialog.showMessageBox = async (_window, options) => { app.supportTest.dialogs.push(options); return { response: app.supportTest.response }; };
     dialog.showSaveDialog = async () => app.supportTest.saved ? { filePath: output, canceled: false } : { canceled: true };
     globalThis.fetch = async (url, opts) => {
@@ -25,7 +25,10 @@ try {
       return new Response('data: {"type":"response.output_text.delta","delta":"private-reply-never-export"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
     };
     const service = process.mainModule.require(process.mainModule.require('node:path').join(app.getAppPath(), 'desktop', 'restart-codex.cjs'));
-    service.probe = async () => ({ executable: 'C:\\fake\\Codex.exe', running: app.supportTest.running, startedAt: app.supportTest.startedAt });
+    service.probe = async () => {
+      app.supportTest.probes++;
+      return { executable: 'C:\\fake\\Codex.exe', running: app.supportTest.running, startedAt: app.supportTest.startedAt };
+    };
     service.restart = async () => { app.supportTest.restarts++; return { restarted: true }; };
   }, output);
   // Retire the old sticky flag without showing a stale reminder on startup.
@@ -125,13 +128,20 @@ try {
   await page.evaluate(p => window.codexManager.request('save', p), { ...p, id });
   await page.evaluate(() => load());
   assert.equal(await page.locator('.connection-result').count(), 0);
-  // Manually restarting outside this tool also clears the persisted reminder.
+  // Detect an external restart while the window stays open, without reloading or refocusing.
   await page.locator('.switch-button').click();
   await reminder.waitFor({ state: 'visible' });
-  await app.evaluate(({ app }) => { app.supportTest.startedAt = Date.now() + 1000; });
-  await page.reload();
-  await page.waitForFunction(() => document.querySelector('#count').textContent === '1' && localStorage.getItem('restart-needed') === '0');
-  assert.equal(await reminder.isVisible(), false);
+  await app.evaluate(({ app }) => { app.supportTest.probes = 0; });
+  await page.waitForFunction(() => !document.hidden);
+  const deadline = Date.now() + 10000;
+  while (!(await app.evaluate(({ app }) => app.supportTest.probes))) {
+    assert.ok(Date.now() < deadline, 'Pending reminder did not check Codex status');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(await reminder.isVisible(), true, 'An older process must not clear the reminder');
+  await app.evaluate(({ app }) => { app.supportTest.startedAt = Date.now(); });
+  await reminder.waitFor({ state: 'hidden', timeout: 10000 });
+  assert.equal(await page.evaluate(() => localStorage.getItem('restart-needed')), '0');
   await page.reload();
   await page.waitForFunction(() => document.querySelector('#count').textContent === '1');
   assert.equal(await reminder.isVisible(), false);
