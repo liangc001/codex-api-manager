@@ -243,6 +243,22 @@ test('shutdown restores direct configuration and drains existing streams', async
   assert.equal(stopped, true);
 });
 
+test('forced shutdown cancels a long-lived stream after the update grace period', async t => {
+  let stream;
+  const { controller } = await fixture(t, (_req, res) => {
+    stream = res; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write('data: waiting\n\n');
+  });
+  await controller.setMonitoring(true);
+  const response = await request(controller.monitor);
+  assert.equal(structuredClone(controller.monitor.summary()).active, 1);
+  const stopping = controller.monitor.shutdown({ forceAfterMs: 25 });
+  await stopping;
+  assert.equal(structuredClone(controller.monitor.summary()).active, 0);
+  assert.equal(controller.monitor.server, null);
+  await assert.rejects(response.text());
+  stream?.destroy();
+});
+
 test('failed activation cannot overwrite an unresolved recovery snapshot', async t => {
   const { manager, controller, a } = await fixture(t, (_req, res) => res.end('{}'));
   const writePair = manager.writePair.bind(manager);

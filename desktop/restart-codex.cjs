@@ -92,6 +92,12 @@ try {
   if ((@(Find-Processes $target.executable)).Count -gt 0) { throw '无法关闭 Codex，请检查权限或手动退出后重试。' }
   if ($proxy) {
     # Direct launch preserves the process proxy. Explorer activation would discard it.
+    # Clear HANDLE_FLAG_INHERIT on stdio handles so Codex does not keep Node's pipe open.
+    $handles = Add-Type -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);' -Name 'RestartHandles' -Namespace 'Switchboard' -PassThru
+    foreach ($id in @(-10, -11, -12)) {
+      $h = $handles::GetStdHandle($id)
+      if ($h -ne [IntPtr]::Zero -and $h -ne [IntPtr]::new(-1)) { $null = $handles::SetHandleInformation($h, 1, 0) }
+    }
     $launch = [Diagnostics.ProcessStartInfo]::new($target.executable)
     $launch.UseShellExecute = $false
     $launch.WorkingDirectory = [IO.Path]::GetDirectoryName($target.executable)
@@ -120,21 +126,42 @@ try {
 function run(input) {
   return new Promise((resolve, reject) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true });
-    let output = '', timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 60000);
+    let output = '', settled = false, exitTimer = null;
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(exitTimer);
+      fn(value);
+    };
+    const finish = code => {
+      try {
+        const result = JSON.parse(output.replace(/^\uFEFF/, '').trim());
+        if (code || result.error) settle(reject, new Error(result.error || '重启 Codex 失败。'));
+        else settle(resolve, result);
+      } catch { settle(reject, new Error('无法识别 Codex 启动状态。')); }
+    };
+    const timer = setTimeout(() => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.stdin.destroy();
+      child.kill();
+      settle(reject, new Error('重启 Codex 超时，请手动检查 Codex 是否已打开。'));
+    }, 60000);
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.resume();
     child.stdin.on('error', () => {});
-    child.on('error', () => { clearTimeout(timer); reject(new Error('无法启动 Windows 重启服务。')); });
-    child.on('close', code => {
-      clearTimeout(timer);
-      if (timedOut) return reject(new Error('重启 Codex 超时，请手动检查 Codex 是否已打开。'));
-      try {
-        const result = JSON.parse(output.replace(/^\uFEFF/, '').trim());
-        if (code || result.error) reject(new Error(result.error || '重启 Codex 失败。'));
-        else resolve(result);
-      } catch { reject(new Error('无法识别 Codex 启动状态。')); }
+    child.on('error', () => settle(reject, new Error('无法启动 Windows 重启服务。')));
+    child.on('exit', code => {
+      if (settled) return;
+      exitTimer = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(code);
+      }, 500);
+      exitTimer.unref?.();
     });
+    child.on('close', code => finish(code));
     child.stdin.end(JSON.stringify(input));
   });
 }

@@ -25,6 +25,7 @@ export class RequestMonitor {
     this.profile = null;
     this.token = crypto.randomBytes(32).toString('hex');
     this.active = new Map();
+    this.aborts = new Map();
     this.finished = [];
     this.byProvider = new Map();
     this.startedAt = Date.now();
@@ -186,11 +187,11 @@ export class RequestMonitor {
     this.byProvider.set(profile.id, s);
     this.active.set(record.id, record);
     this.peak = Math.max(this.peak || 0, this.active.size);
-    let done = false, upstream;
+    let done = false, upstream, upstreamResponse;
     const finish = (status, label) => {
       if (done) return;
       done = true; record.status = status; record.label = label; record.endedAt = Date.now();
-      this.active.delete(record.id); this.finished.unshift(record);
+      this.active.delete(record.id); this.aborts.delete(record.id); this.finished.unshift(record);
       // Keep metadata for RPM counting for one minute; the visible table shows the latest 30.
       this.finished = this.finished.filter((r, index) => index < 100 || Date.now() - r.startedAt < 60000);
       if (status >= 200 && status < 300 && label !== 'cancelled') s.success++; else s.failed++;
@@ -203,6 +204,15 @@ export class RequestMonitor {
     res.on('finish', () => finish(record.status || 502, 'completed'));
     res.on('close', () => { if (!done) { upstream?.destroy(); finish(499, 'cancelled'); } });
     req.on('aborted', () => { upstream?.destroy(); finish(499, 'cancelled'); });
+    // Updates may need to stop a long-lived stream after a short grace period.
+    // Keep this cancellation local to the monitor request; it never touches Codex itself.
+    this.aborts.set(record.id, () => {
+      req.destroy();
+      upstream?.destroy();
+      upstreamResponse?.destroy();
+      if (!res.destroyed) res.destroy();
+      finish(499, 'cancelled');
+    });
     try {
       const chunks = []; let size = 0;
       for await (const chunk of req) {
@@ -221,6 +231,7 @@ export class RequestMonitor {
       const outgoing = headers(req.headers, { ...credential, 'accept-encoding': 'identity', 'content-length': body.length });
       upstream = this.requester(url, { method: req.method, headers: outgoing }, response => {
         if (done) { response.destroy(); return; }
+        upstreamResponse = response;
         record.firstByte = Date.now() - record.startedAt;
         record.status = response.statusCode;
         if (response.statusCode >= 400) record.failureSource = 'upstream';
@@ -239,12 +250,26 @@ export class RequestMonitor {
       upstream.end(body);
     } catch { record.status = 502; record.failureSource = 'local'; if (!res.headersSent) fail(502, 'Local proxy failed'); else { finish(502, 'network'); res.destroy(); } }
   }
-  async shutdown() {
+  async shutdown({ forceAfterMs = 0 } = {}) {
     await this.disable();
     if (this.server) {
       const close = new Promise(resolve => this.server.close(resolve));
       this.server.closeIdleConnections();
-      if (this.active.size) await new Promise(resolve => this.drainWaiters.push(resolve));
+      if (this.active.size) {
+        await new Promise(resolve => {
+          let timer;
+          const finish = () => { clearTimeout(timer); resolve(); };
+          this.drainWaiters.push(finish);
+          if (forceAfterMs > 0) {
+            timer = setTimeout(() => {
+              for (const abort of [...this.aborts.values()]) abort();
+              this.server?.closeAllConnections();
+              if (!this.active.size) finish();
+            }, forceAfterMs);
+            timer.unref?.();
+          }
+        });
+      }
       await close; this.server = null;
     }
   }

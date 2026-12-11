@@ -1,9 +1,9 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.75",
+  "version": "1.0.76",
   "updateNotice": {
-    "version": "1.0.75",
-    "summary": "手动重启 Codex 后，「配置待生效」提醒会自动收起。"
+    "version": "1.0.76",
+    "summary": "修复重启 Codex 后提醒不收起，以及更新时卡在等待请求结束无法退出的问题。"
   },
   "private": true,
   "type": "module",

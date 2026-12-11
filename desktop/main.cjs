@@ -793,11 +793,15 @@ app.on('before-quit', event => {
     await restartTask?.catch(() => {});
     const wasMonitoring = controller?.monitor.enabled;
     const wasClaudeMonitoring = claudeMonitor?.enabled;
-    transfer?.discard(); claudeTransfer?.discard(); await controller?.monitor.shutdown();
+    transfer?.discard(); claudeTransfer?.discard();
+    // An update must not wait forever for a Codex streaming response. Give it a
+    // brief grace period, then cancel only monitor-owned HTTP requests.
+    const monitorShutdownOptions = updateRequested ? { forceAfterMs: 5000 } : undefined;
+    await controller?.monitor.shutdown(monitorShutdownOptions);
     if (gemini) await gemini.exclusive(() => geminiCli.close());
     agyQuitFailed = false;
     try { if (agy) await agy.exclusive(() => agyCli.close()); } catch (error) { agyQuitFailed = true; throw error; }
-    if (claudeMonitor) await claudeMonitor.manager.exclusive(() => claudeMonitor.shutdown());
+    if (claudeMonitor) await claudeMonitor.manager.exclusive(() => claudeMonitor.shutdown(monitorShutdownOptions));
     vpnQuitFailed = false;
     try { await vpn?.close(); }
     catch (error) { vpnQuitFailed = true; throw error; }

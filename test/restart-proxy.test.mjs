@@ -30,7 +30,7 @@ public class ProxyFixture { public static void Main(string[] args) {
  var lines = new string[] { Process.GetCurrentProcess().Id.ToString(), Environment.GetEnvironmentVariable("HTTP_PROXY"),
  Environment.GetEnvironmentVariable("HTTPS_PROXY"), Environment.GetEnvironmentVariable("ALL_PROXY"), Environment.GetEnvironmentVariable("NO_PROXY"), string.Join("|", args) };
  File.WriteAllLines(Environment.GetEnvironmentVariable("SWITCHBOARD_RESTART_FIXTURE_OUTPUT"), lines);
- Thread.Sleep(5000);
+ Thread.Sleep(30000);
 } }`;
   let fixturePid;
   try {
@@ -53,10 +53,14 @@ public class ProxyFixture { public static void Main(string[] args) {
         return spawn(command, [...args.slice(0, -1), Buffer.from(patched, 'utf16le').toString('base64')], { ...options, env });
       },
     } : require(name) });
+    const startedAt = Date.now();
     const result = await module.exports.restart({ executable }, { proxy: 'http://127.0.0.1:10839' });
+    const elapsedMs = Date.now() - startedAt;
     assert.equal(result.restarted, true);
+    assert.ok(elapsedMs < 15000, `restart waited for the launched app to exit (${elapsedMs}ms)`);
     const lines = (await fs.readFile(receipt, 'utf8')).trim().split(/\r?\n/);
     fixturePid = Number(lines[0]);
+    process.kill(fixturePid, 0);
     assert.deepEqual(taskbarPids, [fixturePid]);
     assert.deepEqual(lines.slice(1, 4), Array(3).fill('http://127.0.0.1:10839'));
     assert.equal(lines[4], 'localhost,127.0.0.1,::1');
