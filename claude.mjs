@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Manager, atomicWrite, normalizeUrl } from './core.mjs';
 import { RequestMonitor } from './monitor.mjs';
+import { FileTransaction } from './file-transactions.mjs';
 
 const fields = { bearer: 'ANTHROPIC_AUTH_TOKEN', 'api-key': 'ANTHROPIC_API_KEY' };
 const base = 'ANTHROPIC_BASE_URL', modelField = 'ANTHROPIC_MODEL';
@@ -45,6 +46,11 @@ export class ClaudeManager extends Manager {
     super({ ...options, codexHome: path.resolve(claudeHome) });
     this.storePath = path.join(this.dataDir, 'claude-profiles.json');
     this.configPath = path.join(this.home, 'settings.json');
+    this.transaction = new FileTransaction(this, 'claude', [this.configPath]);
+  }
+  async init() {
+    await super.init();
+    await this.transaction.recover();
   }
   async state() {
     const raw = await read(this.configPath);
@@ -60,7 +66,8 @@ export class ClaudeManager extends Manager {
       profiles.push({ ...p, adapter: p.adapter ?? 'auto', active: active && !profiles.some(row => row.active), hasKey: !!encryptedKey, connectionTest: this.connectionTests.get(p.id) });
     }
     const backup = this.store.lastBackup;
-    return { profiles, current: { url, model: value(env[modelField]) }, configError, configDir: this.home, dataDir: this.dataDir,
+    const localEndpoint = /^http:\/\/(127\.0\.0\.1|localhost):\d+(?:\/v1)?\/?$/.test(env[base] || '') ? env[base] : '';
+    return { profiles, current: { url, localEndpoint, model: value(env[modelField]) }, configError, configDir: this.home, dataDir: this.dataDir,
       conflicts: conflictFields.filter(k => process.env[k]),
       canRestore: !!backup && backup.origin === this.origin && raw !== null && backup.hash === digest(raw) };
   }
@@ -133,13 +140,8 @@ export class ClaudeManager extends Manager {
     await this.commit(current, raw, null);
   }
   async commit(before, after, backup) {
-    const write = text => text === null ? fs.rm(this.configPath, { force: true }) : atomicWrite(this.configPath, text);
     if (await read(this.configPath) !== before) throw new Error('Claude 配置已变化，请重试。');
-    await write(after);
-    const previous = this.store;
-    this.store = { ...previous, lastBackup: backup };
-    try { await this.persist(); }
-    catch (e) { this.store = previous; if (await read(this.configPath) === after) await write(before); throw e; }
+    await this.transaction.run([before], [after], { ...this.store, lastBackup: backup }, backup ? 'api' : 'undo');
   }
 }
 

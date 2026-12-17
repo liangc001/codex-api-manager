@@ -27,6 +27,12 @@ internal static class ConfigurationTests
             var config = new Configuration(policy).Build("clash", raw, 45000);
             Require(config["rules"]!.AsArray().Any(n => n!.ToString() == "DOMAIN-SUFFIX,campus.example.invalid,DIRECT"), "Imported direct domain was lost");
             results.Add("system-bypass-and-core-rules-follow-imported-policy");
+            var ranges = new JsonObject { ["schoolCidrs"] = new JsonArray("192.0.2.45/29", "198.51.100.0/23", "203.0.113.0/24") };
+            var split = Configuration.BypassFor(ranges).Split(';');
+            Require(split.Contains("192.0.2.40") && split.Contains("192.0.2.47") && !split.Contains("192.0.2.48")
+                && !split.Contains("192.0.2.*") && split.Contains("198.51.100.*") && split.Contains("198.51.101.*")
+                && !split.Contains("198.51.102.*") && split.Contains("203.0.113.*"), "Incorrect campus bypass range");
+            results.Add("campus-subnets-have-exact-windows-bypass-boundaries");
             var noSchool = await Connectivity.School(default, new JsonObject());
             Require(!noSchool.Ok, "Absent school configuration started a probe");
             results.Add("missing-school-address-is-handled-without-a-network-probe");

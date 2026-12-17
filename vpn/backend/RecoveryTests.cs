@@ -9,7 +9,13 @@ internal static class RecoveryTests
         public bool IsOwned => Owns;
         public bool BypassMatches => true;
         public void ProtectLifetime() { }
-        public void Apply(int port, params string[] files) { Owns = true; Interlocked.Increment(ref Applies); }
+        internal bool Denied;
+        public void Apply(int port, params string[] files)
+        {
+            if (Denied) throw new UnauthorizedAccessException();
+            Owns = true;
+            Interlocked.Increment(ref Applies);
+        }
         public string Restore() { Owns = false; return ""; }
     }
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
@@ -48,6 +54,26 @@ internal static class RecoveryTests
             service = new(store, basePort, Probe, Path.Combine(root, "agy-history.txt"), preferences, proxy, Latency) { OrdinaryRelayPort = relayPort };
             await service.ConnectRegion("US");
             Require(proxy.Applies == 1 && service.State.Health?.Country == "US", "Fixture connection failed");
+            var pid = service.CurrentPid;
+            var endpoint = service.OrdinaryEndpoint;
+            var scope = new Proxy { Owns = false };
+            bool committed = false;
+            foreach (bool denied in new[] { true, false })
+            {
+                scope.Denied = denied;
+                try
+                {
+                    await service.EnableSystemProxy(scope, _ => Task.FromResult(false), () => committed = true);
+                    throw new Exception("Unexpected scope change");
+                }
+                catch (ProxyActivationError) { }
+                Require(!committed && !scope.Owns && pid == service.CurrentPid && endpoint == service.OrdinaryEndpoint,
+                    "Failed activation interrupted existing proxy");
+            }
+            await service.EnableSystemProxy(scope, _ => Task.FromResult(true), () => committed = true);
+            Require(committed && scope.Owns && pid == service.CurrentPid && endpoint == service.OrdinaryEndpoint,
+                "Scope change interrupted existing proxy");
+            results.Add("scope switch and rollback");
             async Task FailCurrent()
             {
                 preferences.Update(p => p with { AutoRecover = false });

@@ -38,7 +38,7 @@ async function unlockApplication({ BrowserWindow, ipcMain, onWindow, record, mem
             win.webContents.send('access:progress', '正在准备 VPN…');
             material = await prepare(password);
           }
-        } catch { return { ok: false, error: 'VPN 自动配置未完成，请检查磁盘空间与目录权限后重试。', retryAfterMs: 1000 }; }
+        } catch (e) { return { ok: false, error: e.brokerFailure ? e.message : 'VPN 自动配置未完成，请检查磁盘空间与目录权限后重试。', retryAfterMs: 1000 }; }
         if (win.isDestroyed() || closing) return { ok: false };
         try { await memory?.remember(material); }
         catch { return { ok: false, error: '无法保存登录状态，请检查本机目录权限后重试。', retryAfterMs: 1000 }; }

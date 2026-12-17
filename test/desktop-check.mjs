@@ -51,6 +51,7 @@ try {
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }); });
   await page.locator('#import').click();
   await page.waitForFunction(() => document.querySelector('.profile.active h3')?.textContent === 'test.example');
+  await page.locator('#monitor-open').click();
   await page.locator('#monitor-toggle').check();
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   assert.equal((await page.evaluate(() => window.codexManager.request('metrics'))).enabled, true);

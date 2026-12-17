@@ -73,9 +73,9 @@ public sealed class Configuration
         rules.Add(Route("ip_cidr", Copy("privateCidrs")));
         rules.Add(Route("domain_suffix", new JsonArray("localhost", "lan", "local")));
         rules.Add(Route("ip_cidr", Copy("schoolCidrs")));
+        rules.Add(Route("domain_suffix", Copy("directDomains")));
         var proxy = Route("domain_suffix", Copy("proxyDomains"), RacknerdTag); proxy["network"] = "tcp"; rules.Add(proxy);
         rules.Add(Route("process_name", new JsonArray("steam.exe", "steamwebhelper.exe")));
-        rules.Add(Route("domain_suffix", Copy("directDomains")));
         rules.Add(Route("ip_is_private", JsonValue.Create(true)!));
         rules.Add(Route("rule_set", new JsonArray("geosite-cn")));
         rules.Add(new JsonObject { ["action"] = "resolve" });
@@ -100,8 +100,8 @@ public sealed class Configuration
         foreach (var d in new[] { "localhost", "lan", "local", "msftconnecttest.com", "msftncsi.com" }) rules.Add($"DOMAIN-SUFFIX,{d},DIRECT");
         foreach (var item in policy["privateCidrs"]!.AsArray().Concat(policy["schoolCidrs"]!.AsArray()))
             rules.Add($"{(item!.ToString().Contains(':') ? "IP-CIDR6" : "IP-CIDR")},{item},DIRECT,no-resolve");
-        foreach (var domain in policy["proxyDomains"]!.AsArray()) rules.Add($"DOMAIN-SUFFIX,{domain},VPN");
         foreach (var domain in policy["directDomains"]!.AsArray()) rules.Add($"DOMAIN-SUFFIX,{domain},DIRECT");
+        foreach (var domain in policy["proxyDomains"]!.AsArray()) rules.Add($"DOMAIN-SUFFIX,{domain},VPN");
         rules.Add("PROCESS-NAME,steam.exe,DIRECT"); rules.Add("PROCESS-NAME,steamwebhelper.exe,DIRECT");
         rules.Add("RULE-SET,campuslink-cn-domains,DIRECT"); rules.Add("RULE-SET,campuslink-cn-ip,DIRECT");
         return new JsonObject
@@ -145,8 +145,21 @@ public sealed class Configuration
         foreach (var value in (policy["schoolCidrs"] as JsonArray ?? new()))
         {
             var parts = (value?.ToString() ?? "").Split('/');
-            if (parts.Length == 2 && parts[1] is "32" or "128" && IPAddress.TryParse(parts[0], out var ip)) entries.Add(ip.ToString());
+            if (parts.Length != 2 || !int.TryParse(parts[1], out int bits) || !IPAddress.TryParse(parts[0], out var ip)) continue;
+            var bytes = ip.GetAddressBytes();
+            if (bits == bytes.Length * 8) { entries.Add(ip.ToString()); continue; }
+            // WinINet accepts wildcard octets, not CIDR. Never round outwards.
+            // Broader ranges and IPv6 prefixes stay in the core's exact CIDR rules.
+            if (bytes.Length != 4 || bits is < 8 or > 31) continue;
+            int octets = (bits + 7) / 8;
+            int count = 1 << (8 * octets - bits);
+            int first = bytes[octets - 1] & ~(count - 1);
+            for (int i = 0; i < count; i++)
+            {
+                bytes[octets - 1] = (byte)(first + i);
+                entries.Add(string.Join(".", bytes.Take(octets)) + (octets == 4 ? "" : ".*"));
+            }
         }
-        return string.Join(';', entries);
+        return string.Join(';', entries.Distinct(StringComparer.OrdinalIgnoreCase));
     }
 }

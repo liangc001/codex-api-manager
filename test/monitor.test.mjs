@@ -243,6 +243,18 @@ test('shutdown restores direct configuration and drains existing streams', async
   assert.equal(stopped, true);
 });
 
+test('update shutdown closes a socket still sending request headers', { timeout: 3000 }, async t => {
+  const { controller } = await fixture(t, () => {});
+  await controller.setMonitoring(true);
+  const { connect } = await import('node:net');
+  const client = connect(controller.monitor.server.address().port, '127.0.0.1');
+  t.after(() => client.destroy());
+  await new Promise(resolve => client.once('connect', resolve));
+  client.write('POST /v1/responses HTTP/1.1\r\nHost: localhost\r\n');
+  await controller.monitor.shutdown({ forceAfterMs: 30 });
+  assert.equal(controller.monitor.server, null);
+});
+
 test('forced shutdown cancels a long-lived stream after the update grace period', async t => {
   let stream;
   const { controller } = await fixture(t, (_req, res) => {

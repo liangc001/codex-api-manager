@@ -1,0 +1,173 @@
+/* Shared sizing and contrast for the desktop workspace. */
+:root {
+  --quiet-fill: color-mix(in srgb, var(--ink) 5%, transparent);
+  --selected-fill: color-mix(in srgb, var(--accent) 9%, var(--surface, white));
+  --selected-edge: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+html:not([data-theme=dark]):not([data-palette=rainbow]) {
+  --bg: #f6f8fa;
+  --ink: #1e2a31;
+  --muted: #536470;
+  --line: #dce3e6;
+  --accent: #116c50;
+}
+body { font-variant-numeric: tabular-nums; }
+:is(h1,h2,h3,.current-name,.metric strong,button) { letter-spacing: 0; }
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled), .profile { transition: background-color .14s, border-color .14s, box-shadow .14s; }
+}
+body:not([data-interface=simple]) main > header { padding-bottom: 14px; }
+.toolbar { align-items: center; gap: 5px; }
+.toolbar > button { min-height: 36px; border-radius: 7px; }
+.toolbar > .icon, .profile-actions > .icon { color: var(--muted); }
+.toolbar #health-open { color: var(--accent); border-color: transparent; background: transparent; }
+.toolbar #health-open:hover { background: var(--selected-fill); }
+#client-switcher { padding-bottom: 0; gap: 4px; }
+#client-switcher > button {
+  position: relative; min-height: 42px; font-size: 14px; font-weight: 500;
+  color: var(--muted); background: transparent; border: 0; border-radius: 6px 6px 0 0;
+}
+#client-switcher > button:hover { color: var(--ink); background: var(--quiet-fill); }
+#client-switcher > button[aria-pressed=true] { color: var(--accent); font-weight: 650; }
+#client-switcher > button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset: auto 6px -1px; height: 3px; background: currentColor; border-radius: 3px 3px 0 0;
+}
+#client-switcher #codex-setup { padding-bottom: 3px; }
+.quick-links .quick-links-label, #quick-links .links-entry { font-size: 13px; }
+body[data-interface=full] #quick-links { margin: 6px 0; }
+#quick-links-list .quick-links-empty { min-height: 30px; padding: 4px 8px; color: var(--accent); font-size: 13px; }
+#quick-links-list .quick-links-empty svg { width: 14px; height: 14px; }
+#vpn-workspace { padding: 10px 0 14px; border-top: 1px solid var(--line); }
+#vpn-workspace #vpn-more { color: var(--muted); background: transparent; border-color: transparent; padding-inline: 8px; }
+#vpn-workspace #vpn-more:is(:hover,[aria-expanded=true]) { color: var(--accent); background: var(--selected-fill); }
+#vpn-workspace #vpn-status { padding: 3px 8px; font-weight: 500; border-radius: 5px; background: var(--quiet-fill); }
+#vpn-workspace[data-tone=online] #vpn-status { background: var(--selected-fill); }
+#vpn-workspace .vpn-readings { border: 0; }
+#vpn-workspace .vpn-readings > div { padding-inline: 20px; }
+#vpn-workspace .vpn-readings > div:first-child { padding-inline-start: 0; }
+#vpn-workspace .vpn-readings dd { margin-top: 1px; }
+#vpn-workspace #vpn-controls { gap: 4px; }
+#vpn-workspace .vpn-region-field { flex-basis: 225px; }
+#vpn-workspace .vpn-primary { gap: 8px; }
+#vpn-workspace .vpn-primary :is(button, select) { min-height: 36px; border-radius: 7px; }
+#vpn-workspace .vpn-primary #vpn-disconnect { color: var(--muted); }
+#vpn-workspace .vpn-primary #vpn-disconnect:hover { color: var(--red); }
+.vpn-readings dd, .metric strong { font-variant-numeric: tabular-nums; }
+main .current { border-radius: 8px; padding: 16px 22px; border-color: var(--selected-edge); }
+html:not([data-palette=rainbow]) main .current { background: color-mix(in srgb, var(--accent) 3%, var(--surface, white)); }
+main .current #monitor-open { width: 28px; min-height: 28px; height: 28px; color: var(--muted); padding: 4px; background: transparent; border: 1px solid var(--line); border-radius: 6px; box-shadow: none; }
+main .current #monitor-open:is(:hover,.enabled,[aria-expanded=true]) { color: var(--accent); background: var(--selected-fill); border-color: var(--selected-edge); }
+main .current #monitor-open svg { width: 16px; height: 16px; }
+#monitor-panel[hidden], #monitor-open[hidden] { display: none !important; }
+#monitor-panel .monitor-heading { min-height: 32px; }
+#monitor-panel .monitor-stats { gap: 14px; }
+#monitor-panel .metric { min-width: 0; }
+#monitor-panel .metric strong { font-size: 17px; }
+#monitor-panel .request-table { font-variant-numeric: tabular-nums; }
+main .current::before { inset-block: 18px; height: auto; width: 3px; border-radius: 0 3px 3px 0; }
+main #current-model-summary > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+main #current-model-summary svg { width: 15px; height: 15px; }
+main #current-model-summary code { font-size: 13px; }
+@media (min-width: 761px) {
+  main .current { justify-content: flex-start; gap: 24px; }
+  main .current-identity { flex: 1; min-width: 0; }
+  main #current-model-summary { justify-items: start; min-width: min(27%, 250px); gap: 8px; padding-left: 22px; border-left: 1px solid var(--line); }
+  main #use-official { flex-shrink: 0; }
+  #vpn-workspace .vpn-primary #vpn-codex { margin-left: auto; }
+}
+#vpn-workspace[data-tone=online] #vpn-health { color: var(--accent); }
+#vpn-workspace .vpn-readings { padding-block: 6px 10px; margin: 0; }
+#vpn-workspace .vpn-readings dt, #vpn-workspace .vpn-region-field label { font-size: 13px; }
+#vpn-workspace .vpn-readings dd { font-size: 17px; }
+main .toolbar > button.icon:hover { color: var(--accent); background: var(--selected-fill); }
+main .current-name { font-size: 22px; line-height: 1.4; overflow-wrap: anywhere; }
+main .current-heading .eyebrow { font-size: 14px; font-weight: 600; }
+main #connection-status { font-size: 13px; }
+main #current-url { font-size: 12px; margin-top: 4px; color: var(--muted); }
+main :is(.auto-repair-overview,.monitor-section) { border-radius: 8px; margin-top: 10px; padding: 12px 16px; }
+main :is(.monitor-heading h2,.compatibility-title,.vpn-heading h2) { font-size: 15px; }
+main .list-section { padding-top: 18px; }
+main .list-heading { margin-bottom: 10px; }
+main .api-filters { align-items: center; }
+main .api-filter-actions > button { padding-inline: 12px; }
+main .api-filter-actions .usage-refresh-picker { padding-inline-start: 6px; }
+#profiles .profile .profile-details-button { box-shadow: none; border: 0; min-height: 26px; color: var(--accent); background: var(--selected-fill); border-radius: 5px; }
+#profiles .profile .profile-details-button:hover { box-shadow: inset 0 0 0 1px var(--selected-edge); }
+#profiles .profile .profile-actions { align-items: center; gap: 4px; }
+#profiles .profile .profile-actions > button.icon { width: 32px; height: 32px; min-height: 32px; }
+#profiles .profile .profile-actions > button.icon:not(:last-child,:disabled):hover { color: var(--accent); background: var(--selected-fill); }
+#profiles .profile .profile-title { align-items: center; }
+.list-heading h2 { font-size: 17px; }
+.list-heading #count, .profile-group-heading .profile-group-count {
+  color: var(--muted); background: var(--quiet-fill); border: 0; font-size: 12px; padding: 2px 7px; border-radius: 5px;
+}
+main .list-heading .secondary-actions { background: transparent; border: 0; gap: 4px; }
+.api-filters :is(#api-search,#favorites-only,#refresh-all) { min-height: 38px; border-radius: 7px; }
+#profiles .profile-group-heading { display: flex; align-items: center; justify-content: flex-start; gap: 7px; color: var(--muted); }
+#profiles .profile-group-heading svg { flex: none; width: 15px; height: 15px; }
+#profiles .profile-group-heading h3 { color: var(--muted); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+#profiles .profile-group-count { white-space: nowrap; margin-inline-start: auto; }
+#profiles .profile { border-radius: 8px; }
+#profiles .profile:hover { border-color: var(--selected-edge); box-shadow: 0 2px 6px #14293108; }
+#profiles .profile.active { border-color: var(--selected-edge); }
+#profiles .profile-title h3 { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+#profiles .profile-meta span { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+#profiles .profile-actions .switch-button { min-width: 84px; min-height: 34px; padding: 5px 11px; }
+#profiles .profile-actions .switch-button:disabled {
+  background: var(--selected-fill); border-color: transparent; color: var(--accent); opacity: 1; font-weight: 600;
+}
+.profile-actions .icon:last-child:not(:disabled):hover { color: var(--red); background: color-mix(in srgb,var(--red) 9%,transparent); }
+dialog :is(.dialog-heading,.health-heading,.tunnel-heading) h2 { font-size: 18px; line-height: 1.4; }
+dialog :is(.health-line,.tunnel-row) strong { font-size: 14px; }
+dialog :is(.health-line p,.tunnel-row small) { font-size: 13px; line-height: 1.5; }
+dialog :is(.dialog-heading,.health-heading,.tunnel-heading) button.icon { color: var(--muted); }
+dialog :is(.dialog-heading,.health-heading,.tunnel-heading) button.icon:hover { background: var(--quiet-fill); color: var(--ink); }
+body[data-interface=simple] .simple-workspace { border-radius: 8px; }
+body[data-interface=simple] #simple-start { font-size: 14px; font-weight: 600; padding-inline: 16px; }
+#simple-start svg { width: 14px; height: 14px; fill: currentColor; }
+body[data-interface=simple] #simple-client { font-size: 16px; padding-left: 0; }
+body[data-interface=simple] #simple-add { color: var(--accent); font-size: 13px; }
+body[data-interface=simple] .simple-main { padding: 16px; }
+body[data-interface=simple] .simple-network { background: var(--quiet-fill); padding-inline: 16px; min-height: 50px; }
+body[data-interface=simple] .simple-network[data-connected=true] { background: var(--selected-fill); }
+body[data-interface=simple] .simple-usage-refresh { margin-top: 12px; }
+body[data-interface=simple] .simple-usage-refresh label { width: 100%; justify-content: space-between; font-size: 13px; }
+body[data-interface=simple] #simple-network-status, body[data-interface=simple] .simple-network-label { font-size: 13px; }
+body[data-interface=simple] .simple-network-label svg { color: var(--accent); }
+body[data-interface=simple] .toolbar > button.icon { width: 30px; min-height: 30px; }
+body[data-interface=simple] .simple-heading { margin-bottom: 10px; }
+body[data-interface=simple] .simple-select-row { gap: 8px; }
+body[data-interface=simple] #simple-start { min-width: 86px; }
+body[data-interface=simple] .simple-usage-refresh select { min-width: 86px; height: 32px; }
+body[data-interface=simple] #simple-network { min-height: 50px; }
+body[data-interface=simple] #simple-network[data-connected=true] #simple-network-status { font-weight: 600; }
+@media(max-width: 680px) {
+  #vpn-workspace .vpn-readings > div { padding-inline: 10px; }
+  #vpn-workspace .vpn-primary { gap: 6px; }
+  #vpn-workspace .vpn-region-field { flex: 1 0 100%; }
+  #vpn-workspace #vpn-codex { margin-left: auto; }
+  #monitor-panel .monitor-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media(max-width: 760px) {
+  #client-switcher > button { font-size: 13px; min-height: 38px; padding-inline: 8px; }
+  #profiles .profile-group-heading h3 { font-size: 12px; }
+  main .current { padding: 15px 16px; }
+  main .current-name { font-size: 19px; }
+  main :is(.auto-repair-overview,.monitor-section) { padding: 12px; }
+}
+@media(max-width: 540px) {
+  #vpn-workspace .vpn-readings dd { font-size: 14px; }
+  #vpn-workspace .vpn-readings dt { font-size: 12px; }
+  #vpn-workspace .vpn-primary button { padding-inline: 8px; }
+  main .api-filter-actions .usage-refresh-picker { padding-inline-start: 0; }
+  #monitor-panel .monitor-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body:not([data-interface=simple]) header { flex-wrap: wrap; }
+  #client-switcher > button { padding-inline: 5px; gap: 4px; }
+  #client-switcher > button svg { display: none; }
+  #tunnel-panel .tunnel-row { flex-wrap: wrap; }
+  #tunnel-panel .tunnel-row > div { flex-basis: 100%; }
+  #tunnel-panel .tunnel-row .tunnel-launch { margin-left: auto; }
+}

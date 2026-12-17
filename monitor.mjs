@@ -255,22 +255,15 @@ export class RequestMonitor {
     if (this.server) {
       const close = new Promise(resolve => this.server.close(resolve));
       this.server.closeIdleConnections();
-      if (this.active.size) {
-        await new Promise(resolve => {
-          let timer;
-          const finish = () => { clearTimeout(timer); resolve(); };
-          this.drainWaiters.push(finish);
-          if (forceAfterMs > 0) {
-            timer = setTimeout(() => {
-              for (const abort of [...this.aborts.values()]) abort();
-              this.server?.closeAllConnections();
-              if (!this.active.size) finish();
-            }, forceAfterMs);
-            timer.unref?.();
-          }
-        });
-      }
-      await close; this.server = null;
+      // Partial HTTP headers occupy a socket before a request enters active.
+      const drained = this.active.size ? new Promise(resolve => this.drainWaiters.push(resolve)) : Promise.resolve();
+      const timer = forceAfterMs > 0 ? setTimeout(() => {
+        for (const abort of [...this.aborts.values()]) abort();
+        this.server?.closeAllConnections();
+      }, forceAfterMs) : null;
+      try { await Promise.all([close, drained]); }
+      finally { clearTimeout(timer); }
+      this.server = null;
     }
   }
 }
@@ -301,6 +294,11 @@ export class MonitorController {
     if (monitored) await this.monitor.disable({ keepRouting: true });
     try { await this.manager.switchTo(id); if (monitored) await this.monitor.enable(id); }
     catch (e) { this.monitor.enabled = false; this.monitor.profile = null; throw e; }
+  }
+  async switchOfficial() {
+    if (this.monitor.active.size || this.monitor.recoveryWarning) throw new Error('请先等待请求结束并完成监控恢复，再切换官方账号。');
+    if (this.monitor.enabled) await this.monitor.disable();
+    return this.manager.switchOfficial();
   }
   async save(input) {
     if (this.monitor.enabled && input.id === this.monitor.profile.id) throw new Error('请先关闭实时监控，再编辑当前 API。');

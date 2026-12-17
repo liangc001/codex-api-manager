@@ -1,0 +1,23 @@
+#health-open { color: var(--accent); }
+body[data-interface="simple"] #health-open span { display: none; }
+@media (max-width: 930px) { #health-open span { display: none; } }
+#health-panel { width: min(510px, calc(100% - 24px)); max-height: calc(100dvh - 28px); padding: 20px 24px; overflow: auto; }
+.health-heading,.health-actions,.health-line { display: flex; align-items: center; gap: 12px; }
+.health-heading { justify-content: space-between; }
+#health-title { margin: 0; font-size: 18px; }
+#health-summary { margin: 4px 0 16px; color: var(--muted); font-size: 13px; }
+.health-line { padding: 13px 0; border-top: 1px solid var(--line); }
+.health-line > svg { flex: none; color: var(--accent); width: 19px; height: 19px; }
+.health-line.warn > svg,.health-line .failed { color: var(--red); }
+.health-line.idle > svg { color: var(--muted); }
+.health-line > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.health-line strong { font-size: 14px; color: var(--ink); }
+.health-line p { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+.health-line button { min-height: 30px; padding: 4px 9px; font-size: 13px; }
+.health-actions { justify-content: flex-end; padding-top: 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+#history-panel { width: min(480px,calc(100% - 24px)); max-height: calc(100dvh - 32px); padding: 20px; overflow: auto; }
+#history-panel h2 { margin: 0; font-size: 18px; }
+#history-client { width: 100%; margin-top: 12px; }
+#history-status { color: var(--muted); font-size: 13px; }
+#history-open { margin-right: auto; }
+#stop-test { position: fixed; right: 20px; bottom: 20px; z-index: 2000; }

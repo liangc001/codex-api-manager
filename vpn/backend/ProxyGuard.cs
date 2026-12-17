@@ -17,7 +17,11 @@ public sealed record ProxySnapshot(int? Enable, string? Server, string? Bypass)
     public void Write()
     {
         SyncWinInet();
-        using var key = Registry.CurrentUser.OpenSubKey(Key, true)!;
+        Notify();
+        // WinINet normally updates the per-user settings itself.
+        if (Read() == this) return;
+        using var key = Registry.CurrentUser.OpenSubKey(Key, RegistryKeyPermissionCheck.ReadWriteSubTree,
+            System.Security.AccessControl.RegistryRights.SetValue)!;
         WriteValue(key, "ProxyEnable", Enable, RegistryValueKind.DWord);
         WriteValue(key, "ProxyServer", Server, RegistryValueKind.String);
         WriteValue(key, "ProxyOverride", Bypass, RegistryValueKind.String);
@@ -80,7 +84,8 @@ public sealed record ProxySnapshot(int? Enable, string? Server, string? Bypass)
             Marshal.StructureToPtr(new ConnectionOption { Option = 2, Value = server }, IntPtr.Add(items, itemSize), false);
             Marshal.StructureToPtr(new ConnectionOption { Option = 3, Value = bypass }, IntPtr.Add(items, itemSize * 2), false);
             Marshal.StructureToPtr(new ConnectionOptions { Size = listSize, Count = 3, Options = items }, list, false);
-            if (!InternetSetOption(IntPtr.Zero, 75, list, listSize)) throw new InvalidOperationException("无法同步 Windows 系统代理设置。");
+            if (!InternetSetOption(IntPtr.Zero, 75, list, listSize))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         }
         finally
         {
@@ -134,6 +139,8 @@ public sealed class ProxyGuard(Func<string>? bypass = null) : ISystemProxy
     {
         if (watchdog != null && !watchdog.HasExited) return;
         var start = new ProcessStartInfo(Paths.Executable) { UseShellExecute = false, CreateNoWindow = true };
+        if (Path.GetFileName(Paths.Executable).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Switchboard.Vpn.dll"));
         start.ArgumentList.Add("--watchdog"); start.ArgumentList.Add(Environment.ProcessId.ToString()); start.ArgumentList.Add(Paths.OwnerStartTicks.ToString());
         start.ArgumentList.Add(Paths.Local);
         watchdog = Process.Start(start) ?? throw new InvalidOperationException("无法启动代理恢复保护。");
@@ -155,7 +162,8 @@ public sealed class ProxyGuard(Func<string>? bypass = null) : ISystemProxy
                 SameEndpoint(lease.Owned, ProxySnapshot.Read()) && lease.Owned.MatchesEffective();
         }
     }
-    public bool BypassMatches => ReadLease()?.Owned.Bypass == ProxySnapshot.Read().Bypass;
+    public bool BypassMatches => ReadLease()?.Owned.Bypass is string expected &&
+        expected == ProxySnapshot.Read().Bypass && expected == ProxySnapshot.ReadEffective().Bypass;
     public static ProxyLease? ReadLease()
     {
         try { return JsonSerializer.Deserialize<ProxyLease>(File.ReadAllText(Paths.Lease)); } catch { return null; }
@@ -194,14 +202,20 @@ public sealed class ProxyGuard(Func<string>? bypass = null) : ISystemProxy
             if (ProxySnapshot.Read() != owned || !owned.MatchesEffective()) throw new InvalidOperationException("系统代理设置未生效。");
             Paths.Atomic(Paths.Lease, JsonSerializer.Serialize(lease with { PreviousOwned = null }));
         }
-        catch
+        catch (Exception activation)
         {
-            try { before.Write(); }
-            finally
+            original = originalBeforeAttempt;
+            try
             {
-                original = originalBeforeAttempt;
+                if (ProxySnapshot.Read() != before || !SameEndpoint(effective, ProxySnapshot.ReadEffective()))
+                    before.Write();
                 if (previousLease != null) Paths.Atomic(Paths.Lease, JsonSerializer.Serialize(previousLease));
                 else if (File.Exists(Paths.Lease)) File.Delete(Paths.Lease);
+            }
+            catch (Exception rollback)
+            {
+                throw new InvalidOperationException("系统代理回滚失败，已保留恢复记录，请检查 Windows 代理设置。",
+                    new AggregateException(activation, rollback));
             }
             throw;
         }

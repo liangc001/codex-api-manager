@@ -3,8 +3,54 @@ using System.Net.Http;
 
 namespace CampusLink;
 
+internal sealed class ProxyActivationError(Exception cause) : InvalidOperationException(
+    "出口已验证，" + (cause switch
+    {
+        UnauthorizedAccessException or System.Security.SecurityException => "Windows 拒绝写入代理设置或恢复文件。",
+        IOException => "代理恢复文件或系统设置读写失败。",
+        InvalidOperationException e when e.Message is "系统代理设置未生效。" or "无法核对 Windows 当前使用的代理。" or
+            "系统代理验证失败，已恢复原设置。" or
+            "系统正在使用自动代理脚本，请先在 Windows 中关闭自动代理脚本，再连接。" or
+            "无法读取 Windows 代理连接设置。" or "系统代理正在恢复，请稍后重试。" or "无法启动代理恢复保护。" or
+            "系统代理回滚失败，已保留恢复记录，请检查 Windows 代理设置。" => e.Message,
+        System.ComponentModel.Win32Exception win => $"Windows 代理接管失败（错误 {win.NativeErrorCode}）。",
+        _ => $"系统代理接管失败（{cause.HResult:X8}）。"
+    }), cause);
+
 public sealed partial class ConnectionService
 {
+    // Keep the existing core and local relay alive throughout an in-place scope change.
+    internal async Task EnableSystemProxy(ISystemProxy guard, Func<CancellationToken, Task<bool>> check, Action commit)
+    {
+        await gate.WaitAsync(lifetime.Token);
+        try
+        {
+            if (current == null || current.Process.HasExited || State.Busy || State.Health?.InternetOk != true)
+                throw new InvalidOperationException("请先连接可用线路。");
+            var applied = false;
+            try
+            {
+                guard.Apply(current.Port, current.Config);
+                applied = true;
+                if (!await check(lifetime.Token).WaitAsync(TimeSpan.FromSeconds(10), lifetime.Token) ||
+                    !guard.IsOwned || !guard.BypassMatches || current.Process.HasExited)
+                    throw new InvalidOperationException();
+                commit();
+            }
+            catch (Exception e)
+            {
+                if (!applied) throw new ProxyActivationError(e);
+                try { guard.Restore(); }
+                catch (Exception rollback)
+                {
+                    throw new ProxyActivationError(new InvalidOperationException("系统代理回滚失败，已保留恢复记录，请检查 Windows 代理设置。", rollback));
+                }
+                throw new ProxyActivationError(new InvalidOperationException("系统代理验证失败，已恢复原设置。", e));
+            }
+        }
+        finally { gate.Release(); }
+    }
+
     private readonly ConcurrentDictionary<string, string> sourceStatuses = new();
     private readonly ConcurrentDictionary<string, byte> discoveredCountries = new();
     public event Action? SourcesChanged;
@@ -130,7 +176,8 @@ public sealed partial class ConnectionService
                     if (verifyOnly) { Set(before); return health; }
                     if (automaticRecovery && (revision != Volatile.Read(ref recoveryRevision) || epoch != Volatile.Read(ref networkEpoch) ||
                         !Preferences.Value.AutoRecover || OwnedPhase != "connected")) throw new OperationCanceledException();
-                    proxy.Apply(candidate.Port, candidate.Config);
+                    try { proxy.Apply(candidate.Port, candidate.Config); }
+                    catch (Exception e) when (e is not OperationCanceledException) { throw new ProxyActivationError(e); }
                     var old = current;
                     current = candidate;
                     candidate = null;
@@ -167,7 +214,7 @@ public sealed partial class ConnectionService
                     : new("error", before.Profile, message));
                 AddLog(message);
             }
-            if (e is OperationCanceledException && cancellation.IsCancellationRequested) throw;
+            if (e is ProxyActivationError or UnauthorizedAccessException || e is OperationCanceledException && cancellation.IsCancellationRequested) throw;
             throw new InvalidOperationException(message);
         }
         finally { await Stop(candidate); recoveryOperation = null; activeOperation = null; gate.Release(); }

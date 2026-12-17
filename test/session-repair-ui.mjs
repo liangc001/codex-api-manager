@@ -32,12 +32,17 @@ try {
     const state = AutoSessionRepair.prototype.state;
     AutoSessionRepair.prototype.state = function () { app.repairQA.worker = this; this.quietMs = 0; return state.call(this); };
   });
-  await page.waitForSelector('#auto-repair-overview:not([hidden])');
+  const openTools = async () => {
+    await page.locator('#settings').click();
+    await page.locator('#settings-tab-support').click();
+  };
+  assert.equal(await page.locator('main #auto-repair-overview').count(), 0);
+  await openTools();
   assert.equal(await page.locator('#auto-repair-overview').isVisible(), true);
-  await page.locator('#open-overview-records').click();
+  await page.locator('#open-compatibility').click();
+  await page.locator('#open-auto-repair-records').click();
   await page.waitForSelector('#auto-repair-records-dialog[open]');
   await page.locator('#close-auto-repair-records').click();
-  await page.locator('#open-compatibility').click();
   await page.locator('#open-session-repair').click();
   await page.waitForFunction(() => document.querySelectorAll('.repair-session').length === 2);
   assert.equal(await page.locator('#session-repair-target').textContent(), 'codex_api_manager');
@@ -118,10 +123,12 @@ try {
     }
   }
   await page.locator('#close-compatibility').click();
+  await page.locator('#cancel-settings').click();
   const syncProvider = page.getByRole('button', { name: '统一当前 API 的连接入口', exact: true });
   assert.equal(await syncProvider.isEnabled(), true); assert.equal(await syncProvider.textContent(), '同步入口');
   await syncProvider.click();
   await page.waitForFunction(() => document.querySelector('.switch-button').textContent === '当前');
+  await openTools();
   await page.locator('#open-compatibility').click();
   await page.locator('#check-auto-session-repair').click();
   await page.waitForFunction(() => document.querySelector('#auto-repair-phase').textContent === '等待处理');
@@ -129,7 +136,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 950 });
   await page.screenshot({ path: 'test-output/auto-session-overview.png' });
   await page.locator('#open-compatibility').click();
-  assert.equal(await page.locator('#auto-session-repair-control').isVisible(), true); assert.equal(await page.locator('#settings-dialog').evaluate(d => d.open), false);
+  assert.equal(await page.locator('#auto-session-repair-control').isVisible(), true); assert.equal(await page.locator('#settings-dialog').evaluate(d => d.open), true);
   await page.locator('#open-session-repair').click();
   await page.waitForFunction(() => document.querySelectorAll('.repair-exclude').length === 1);
   await page.locator('.repair-exclude').click();
@@ -171,6 +178,7 @@ try {
   assert.equal(await page.evaluate(async () => (await api('auto-session-repair-status')).enabled), false);
   const report = await page.evaluate(() => api('auto-session-repair-details'));
   assert.ok(report.records.length >= 1); assert.ok(report.records[0].undoneAt);
+  await openTools();
   await page.locator('#open-global-provider').click();
   await page.waitForFunction(() => [...document.querySelector('#global-provider-select').options].some(o => o.value === 'custom'));
   assert.equal(await page.locator('#compatibility-dialog').evaluate(d => d.open), false);

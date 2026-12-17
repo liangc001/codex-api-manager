@@ -55,6 +55,7 @@ $staged = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetDirectoryName($jobPat
 $backup = Join-Path ([IO.Path]::GetDirectoryName($jobPath)) 'previous.exe'
 $result = Join-Path ([IO.Path]::GetDirectoryName($jobPath)) 'result.json'
 $moved = $false
+$replaced = $false
 try {
   [IO.File]::WriteAllText($jobPath + '.helper-ready', [string]$PID)
   $parent = Get-Process -Id $job.pid -ErrorAction SilentlyContinue
@@ -71,11 +72,13 @@ try {
     catch { if ([DateTime]::UtcNow -ge $deadline) { throw }; Start-Sleep -Milliseconds 500 }
   }
   [IO.File]::Move($staged, $target)
+  $replaced = $true
+  $started = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Hidden -PassThru
+  if ($started.WaitForExit(2500) -and $started.ExitCode -ne 0) { throw 'early startup failure' }
   @{ status = 'installed'; version = $job.version } | ConvertTo-Json -Compress | Set-Content -LiteralPath $result -Encoding UTF8
-  $null = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Hidden -PassThru
 } catch {
   if ($moved) {
-    if (Test-Path -LiteralPath $target) { [IO.File]::Delete($target) }
+    if ($replaced -and (Test-Path -LiteralPath $target)) { [IO.File]::Move($target, $staged) }
     [IO.File]::Move($backup, $target)
     try { $null = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Hidden -PassThru } catch {}
   }

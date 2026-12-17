@@ -61,6 +61,11 @@ public class ProxyFixture { public static void Main(string[] args) {
     const lines = (await fs.readFile(receipt, 'utf8')).trim().split(/\r?\n/);
     fixturePid = Number(lines[0]);
     process.kill(fixturePid, 0);
+    const detected = await module.exports.probe();
+    assert.equal(detected.running, true);
+    assert.equal(detected.relay, 'http://127.0.0.1:10839');
+    await assert.rejects(module.exports.restart({ executable, running: false }, { proxy: detected.relay }), /已在运行/);
+    process.kill(fixturePid, 0);
     assert.deepEqual(taskbarPids, [fixturePid]);
     assert.deepEqual(lines.slice(1, 4), Array(3).fill('http://127.0.0.1:10839'));
     assert.equal(lines[4], 'localhost,127.0.0.1,::1');

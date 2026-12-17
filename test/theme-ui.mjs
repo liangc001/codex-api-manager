@@ -114,6 +114,7 @@ try {
   const order = await page.evaluate(() => document.querySelector('.current').compareDocumentPosition(document.querySelector('.monitor-section')) & Node.DOCUMENT_POSITION_FOLLOWING && document.querySelector('.monitor-section').compareDocumentPosition(document.querySelector('.list-section')) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(order, 'Monitor must appear between the current API and API list');
   assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.current .eyebrow')).fontSize) >= 14));
+  await page.locator('#monitor-open').click();
   await page.locator('#monitor-toggle').check();
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   await page.screenshot({ path: 'test-output/theme-dark-monitor-reminder.png', fullPage: true });

@@ -82,6 +82,7 @@ try {
   await page.locator('#profile-form button[type="submit"]').click(); await settled(page);
   await page.locator('.profile .switch-button').click();
   await page.waitForFunction(() => document.querySelector('.profile.active h3')?.textContent === 'QA API');
+  await page.locator('#monitor-open').click();
   await page.locator('#monitor-toggle').check(); await settled(page);
   await page.locator('#monitor-toggle').uncheck(); await settled(page);
   await stop(first);

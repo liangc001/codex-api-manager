@@ -15,3 +15,8 @@ const result = spawnSync(dotnet, fixture ? ['build', ...args] : ['publish', ...a
 { cwd: root, stdio: 'inherit' });
 if (result.error) console.error('Could not start the .NET 8 SDK:', result.error.message);
 process.exitCode = result.status ?? 1;
+if (!fixture && process.exitCode === 0) {
+  const managed = spawnSync(dotnet, ['publish', ...args.slice(0, -1), path.join(root, 'artifacts', 'managed'),
+    '--self-contained', 'false', '-p:UseAppHost=false', '-p:DebugType=None'], { cwd: root, stdio: 'inherit' });
+  process.exitCode = managed.status ?? 1;
+}

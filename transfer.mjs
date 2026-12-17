@@ -73,6 +73,7 @@ export class TransferService {
     const seen = new Set();
     for (const p of this.manager.store.profiles) {
       if (!selected.has(p.id)) continue;
+      if (p.encryptedSsh) throw new Error('SSH 转发依赖本机配置，请取消勾选该连接后再导出。');
       const duplicateId = identity(p);
       if (seen.has(duplicateId)) throw new Error('所选 API 有同名、同地址的重复项，请修改名称或分开导出。');
       seen.add(duplicateId);

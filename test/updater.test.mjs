@@ -123,12 +123,13 @@ test('a transport with a hung stream cancellation cannot trap cancel-update', as
   assert.deepEqual(await fs.readdir(updater.root), []);
 });
 test('Windows updater waits for readiness, replaces only the EXE and restores it on launch failure', { skip: process.platform !== 'win32' }, async t => {
-  for (const mode of ['success', 'launch-failure', 'no-ready', 'tampered']) {
+  for (const mode of ['success', 'launch-failure', 'early-failure', 'no-ready', 'tampered']) {
     const { updater, target, data } = await fixture(t); await updater.check(); const jobPath = await updater.prepare();
     const job = JSON.parse(await fs.readFile(jobPath, 'utf8')); job.pid = 99999999; await fs.writeFile(jobPath, JSON.stringify(job));
     if (mode !== 'no-ready') await fs.writeFile(jobPath + '.ready', 'ready');
     if (mode === 'tampered') await fs.writeFile(path.join(path.dirname(jobPath), 'app.exe'), 'tampered');
-    const mock = mode === 'launch-failure' ? "function Start-Process { throw 'simulated launch failure' }\n" : "function Start-Process {}\n";
+    const mock = mode === 'launch-failure' ? "function Start-Process { throw 'simulated launch failure' }\n" :
+      `function Start-Process { $p = [pscustomobject]@{ExitCode=1}; Add-Member -InputObject $p -MemberType ScriptMethod -Name WaitForExit -Value { $${mode === 'early-failure' ? 'true' : 'false'} }; $p }\n`;
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(mock + installScript, 'utf16le').toString('base64')],
       { env: { ...process.env, CODEX_MANAGER_UPDATE_JOB: jobPath }, windowsHide: true, encoding: 'utf8', timeout: 15000 });
     assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);

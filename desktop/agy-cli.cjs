@@ -9,7 +9,7 @@ const authNames = new Set(['AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', '
   'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_GCA', 'GOOGLE_GEMINI_BASE_URL', 'GEMINI_CLI_AUTH_OVERRIDE', 'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY']);
 
 function agyEnvironment(environment, proxy) {
-  if (!/^http:\/\/127\.0\.0\.1:10838$/.test(proxy || '')) throw new Error('agy 专用代理尚未就绪。');
+  if (proxy !== 'http://127.0.0.1:10839') throw new Error('VPN 系统代理尚未就绪。');
   const env = Object.fromEntries(Object.entries(environment).filter(([name]) => !authNames.has(name.toUpperCase()) && !/^(?:HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY)$/i.test(name)));
   return { ...env, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy, NO_PROXY: 'localhost,127.0.0.1,::1' };
 }
@@ -109,8 +109,8 @@ class AgyCli {
       result = await operation;
     } catch (error) {
       if (signal?.aborted) throw new Error('已取消额度查询。');
-      if (error.killed) throw new Error('额度查询超时，请检查 agy 专用代理后重试。');
-      throw new Error('额度查询失败，请检查 agy 登录和专用代理。');
+      if (error.killed) throw new Error('额度查询超时，请检查 VPN后重试。');
+      throw new Error('额度查询失败，请检查 agy 登录和VPN。');
     } finally { await closed; } // An abort error can precede process close; do not unlock switching early.
     try { return JSON.parse(result.stdout.replace(/^\uFEFF/, '')); }
     catch { throw new Error('agy 未返回额度数据，请更新 agy 后重试。'); }

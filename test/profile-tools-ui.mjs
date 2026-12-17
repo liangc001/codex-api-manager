@@ -52,6 +52,7 @@ try {
   await page.locator('#restart-codex').click();
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   assert.equal(await page.locator('#connection-status').textContent(), '直连');
+  await page.locator('#monitor-open').click();
   await page.locator('#monitor-toggle').check();
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   assert.equal(await page.locator('#connection-status').textContent(), '监控中 · 待重启');

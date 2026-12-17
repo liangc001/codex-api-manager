@@ -54,13 +54,31 @@
           meter.setAttribute('aria-valuemin', '0'); meter.setAttribute('aria-valuemax', '100'); meter.setAttribute('aria-valuenow', String(bucket.remaining * 100));
           const fill = el('span'); fill.style.width = String(bucket.remaining * 100) + '%'; meter.append(fill);
         } else meter.setAttribute('aria-label', bucket.name + '额度未提供');
-        const reset = bucket.resetAt ? Date.parse(bucket.resetAt) <= Date.now() ? '恢复时间已到，刷新确认' : time(bucket.resetAt) + ' 恢复' : '恢复时间未提供';
         const period = quotaWindow(bucket.window);
-        row.append(heading, meter, el('span', 'agy-quota-reset', (period ? period + ' · ' : '') + reset)); section.append(row);
+        const reset = el('span', 'agy-quota-reset');
+        reset.dataset.prefix = period ? period + ' · ' : '';
+        if (bucket.remaining != null && bucket.remaining <= 0.1 && !quota.stale) reset.dataset.low = '1';
+        if (bucket.resetAt) reset.dataset.reset = bucket.resetAt;
+        row.append(heading, meter, reset); section.append(row);
       }
       content.append(section);
     }
+    updateCountdowns();
   }
+  function updateCountdowns() {
+    for (const node of document.querySelectorAll('#agy-quota-content .agy-quota-reset')) {
+      const at = node.dataset.reset;
+      const minutes = Math.ceil((Date.parse(at) - Date.now()) / 60000);
+      const hours = Math.floor(minutes / 60);
+      const duration = hours >= 24 ? Math.floor(hours / 24) + ' 天 ' + hours % 24 + ' 小时'
+        : [(hours ? hours + ' 小时' : ''), minutes % 60 ? minutes % 60 + ' 分钟' : ''].filter(Boolean).join(' ');
+      const warning = node.dataset.low && (!at || minutes > 0) ? '余量不足 · ' : '';
+      node.textContent = node.dataset.prefix + warning + (!at ? '恢复时间未提供' : minutes <= 0 ?
+        '恢复时间已到，刷新确认' : duration + '后恢复');
+      node.title = at ? time(at) : '';
+    }
+  }
+  setInterval(() => { if (isAgy()) updateCountdowns(); }, 30000);
   function renderAccounts(value, locked) {
     const search = $('agy-search').value.trim().toLowerCase();
     const signature = JSON.stringify([value.accounts, locked, search]);
@@ -116,7 +134,7 @@
     $('agy-count').textContent = value.accounts.length;
     $('agy-empty').hidden = !!value.accounts.length;
     $('agy-install').hidden = value.installed !== false;
-    const login = working && launching ? { message: '正在准备 agy 专用代理…', canCancel: true, phase: 'preparing' } : value.login || {};
+    const login = working && launching ? { message: '正在检查 VPN…', canCancel: true, phase: 'preparing' } : value.login || {};
     $('agy-login-status').hidden = !login.message;
     $('agy-login-status').dataset.phase = login.phase || 'idle';
     $('agy-login-message').textContent = login.message || '';
@@ -168,7 +186,7 @@
     $('simple-agy-cancel').hidden = !value.login?.canCancel && !(working && launching);
     $('simple-agy-cancel').disabled = canceling;
     $('simple-agy-cancel').textContent = value.login?.recovery ? '恢复原登录' : '取消';
-    const message = working && launching ? '正在准备 agy 专用代理…' : quotaWorking || value.quotaState?.busy ? '正在查询额度…' :
+    const message = working && launching ? '正在检查 VPN…' : quotaWorking || value.quotaState?.busy ? '正在查询额度…' :
       feedback || value.login?.message || value.quotaState?.error || value.configError || (value.installed === false ? '请先安装 agy' : '');
     text('simple-feedback', message);
     $('simple-feedback').classList.toggle('is-error', feedbackError || !!value.configError || !!value.quotaState?.error);

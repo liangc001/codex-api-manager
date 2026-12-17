@@ -29,8 +29,53 @@ public static class Paths
         foreach (var sid in new[] { me, system })
             acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        new DirectoryInfo(path).SetAccessControl(acl);
+        var directory = new DirectoryInfo(path);
+        // Reapplying a protected DACL can fail when Windows propagates it to busy children.
+        const AccessControlSections access = AccessControlSections.Access;
+        var current = directory.GetAccessControl(access);
+        var rules = current.GetAccessRules(true, true, typeof(SecurityIdentifier));
+        var allowed = new HashSet<SecurityIdentifier> { me, system };
+        if (current.AreAccessRulesProtected && rules.Count == allowed.Count)
+        {
+            foreach (FileSystemAccessRule rule in rules)
+                if (!rule.IsInherited && rule.AccessControlType == AccessControlType.Allow &&
+                    rule.FileSystemRights == FileSystemRights.FullControl &&
+                    rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) &&
+                    rule.PropagationFlags == PropagationFlags.None)
+                    allowed.Remove((SecurityIdentifier)rule.IdentityReference);
+            if (allowed.Count == 0) return;
+        }
+        directory.SetAccessControl(acl);
     }
+    internal static void PrepareRuntime()
+    {
+        var original = Local;
+        var fallback = Path.GetFullPath(Path.Combine(Home, "..", "cache", "vpn-private"));
+        // A pending lease must be recovered where it was created.
+        if (!File.Exists(Lease) && File.Exists(Path.Combine(fallback, "proxy-lease.json")))
+            RuntimeRoot = fallback;
+        try { CheckRuntime(); }
+        catch (Exception e) when ((e is UnauthorizedAccessException or IOException) &&
+                                  Local == original && !File.Exists(Lease))
+        {
+            RuntimeRoot = fallback;
+            CheckRuntime();
+        }
+    }
+
+    private static void CheckRuntime()
+    {
+        foreach (var dir in new[] { Local, Runtime })
+        {
+            if (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException();
+            PrivateDirectory(dir);
+            var probe = Path.Combine(dir, "write-test-" + Guid.NewGuid().ToString("N"));
+            Atomic(probe, "");
+            File.Delete(probe);
+        }
+    }
+
     public static void Initialize()
     {
         PrivateDirectory(Data); PrivateDirectory(Local); PrivateDirectory(Runtime);

@@ -46,7 +46,18 @@ public sealed partial class ConnectionService
         }
         finally { gate.Release(); }
         LatencySample? sample = null;
-        try { sample = await MeasureNormalLatency(selected.Port, lifetime.Token); }
+        (bool Ok, string Detail)? campus = null;
+        try
+        {
+            var latency = MeasureNormalLatency(selected.Port, lifetime.Token);
+            try
+            {
+                if (probe == null && Connectivity.SchoolHost(store.Policy) != null)
+                    campus = await Connectivity.School(lifetime.Token, store.Policy);
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { }
+            finally { sample = await latency; }
+        }
         finally
         {
             await gate.WaitAsync();
@@ -65,7 +76,8 @@ public sealed partial class ConnectionService
                         bool ok = sample.Milliseconds.HasValue;
                         Set(State with
                         {
-                            Health = health with { InternetOk = ok },
+                            Health = health with { InternetOk = ok, SchoolChecked = campus.HasValue,
+                                SchoolOk = campus?.Ok ?? false, SchoolDetail = campus?.Detail ?? "" },
                             Message = ok ? (State.Phase is "external" or "modified" ? State.Message : "当前线路 HTTPS 检测通过。")
                                 : "当前线路 HTTPS 检测失败，请重新连接所选地区或选择其他线路。"
                         });

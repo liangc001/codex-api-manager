@@ -1,11 +1,7 @@
 (() => {
   if (!window.codexManager) return;
   const workspace = $('vpn-workspace'), details = $('vpn-details'), more = $('vpn-more');
-  const region = $('vpn-region'), mode = $('vpn-mode');
-  const selectedMode = () => mode.querySelector('input:checked').value;
-  const selectMode = value => {
-    for (const input of mode.querySelectorAll('input')) input.checked = input.value === value;
-  };
+  const region = $('vpn-region');
   const labels = { disconnected: '未连接', connecting: '正在连接', switching: '正在切换', connected: '已连接', recovering: '正在恢复',
     external: '系统代理已被接管', modified: '绕行规则已改变', disconnecting: '正在断开', error: '连接异常',
     checking: '正在检测线路', updating: '正在更新订阅', importing: '正在导入配置' };
@@ -13,7 +9,7 @@
     'check-sources': '正在检测线路', 'update-researchlab': '正在更新订阅', 'import-clash': '正在导入 Clash', 'import-v2ray': '正在导入 v2rayN' };
   const sources = { racknerd: 'RackNerd', researchlab: 'ResearchLab', clash: 'Clash' };
   const display = new Intl.DisplayNames(['zh-CN'], { type: 'region', fallback: 'code' });
-  let state, pending, statusUnavailable = false, notice = '', actionError = '', preferredLoaded = false, lastMode;
+  let state, pending, statusUnavailable = false, notice = '', actionError = '', preferredLoaded = false;
   function message(id, text) {
     if ($(id).textContent !== text) $(id).textContent = text;
     $(id).hidden = !text;
@@ -67,11 +63,8 @@
     $('vpn-load-regions').disabled = statusUnavailable;
     region.hidden = dormant;
     region.disabled = busy || statusUnavailable;
-    if (connected || (busy && ['connect', 'open-codex'].includes(status.operation))) selectMode(status.mode || 'system');
-    else if (lastMode !== status.preferredMode && status.preferredMode) selectMode(status.preferredMode);
-    lastMode = status.preferredMode;
-    mode.disabled = connected || busy || statusUnavailable;
-    mode.title = connected ? '切换代理范围前请先断开连接' : '选择代理范围';
+    $('vpn-campus-status').textContent = !connected || status.campusReachable == null ? '未检测' : status.campusReachable ? '可达' : '暂不可达';
+    $('vpn-system-status').textContent = !connected ? '未连接' : status.systemRoute || (status.mode === 'system' ? phase : '未接管');
     const sameRegion = status.requestedRegion === region.value;
     $('vpn-connect').querySelector('span').textContent = !connected ? '连接' : retry ? status.phase === 'external' || status.phase === 'modified' ? '重新接管' : '重新连接' : sameRegion ? '重新连接' : '切换地区';
     $('vpn-connect').disabled = busy || statusUnavailable;
@@ -86,12 +79,8 @@
     message('vpn-exit-ip', showReadings ? status.exitIp || '' : '');
     $('vpn-latency').textContent = !showReadings ? '—' : status.checkingLatency ? '检测中' : status.latencyMs != null ? status.latencyMs + ' ms' : status.healthy === false ? '未测通' : '—';
     $('vpn-latency').title = showReadings && status.latencyAt ? new Date(status.latencyAt).toLocaleString() : '';
-    $('vpn-codex').disabled = statusUnavailable || busy;
+    $('vpn-codex').disabled = statusUnavailable || busy || launching;
     details.inert = statusUnavailable;
-    $('vpn-agy').disabled = busy && status.operation !== 'agy';
-    $('vpn-agy').querySelector('span').textContent = status.agyActive ? '停止代理' : '启动代理';
-    $('vpn-agy-status').textContent = status.agyReady ? '已就绪' : status.agyActive ? '正在连接' : '未连接';
-    $('vpn-agy-settings').disabled = !status.agyReady;
     $('vpn-benchmark').disabled = !!status.rankingBusy || operationPending;
     $('vpn-cancel-benchmark').hidden = !status.rankingBusy;
     $('vpn-check-sources').disabled = busy;
@@ -99,19 +88,19 @@
     $('vpn-auto-recover').checked = status.autoRecover !== false;
     $('vpn-auto-connect').checked = !!status.autoConnect;
     $('vpn-update-researchlab').disabled = !status.hasSubscription || busy || !!status.rankingBusy;
-    $('vpn-import-v2ray').disabled = $('vpn-import-clash').disabled = connected || busy || !!status.rankingBusy || !!status.agyActive;
+    $('vpn-import-v2ray').disabled = $('vpn-import-clash').disabled = connected || busy || !!status.rankingBusy;
     $('vpn-shutdown').disabled = dormant;
     $('vpn-diagnostics').disabled = dormant;
     const probe = [
       status.checkedAt ? '最近检测 ' + new Date(status.checkedAt).toLocaleTimeString() : '',
       status.probeMs != null ? '耗时 ' + (status.probeMs / 1000).toFixed(1) + ' 秒' : '',
-      status.campusReachable == null ? '' : '校园网 ' + (status.campusReachable ? '可达' : '暂不可达')
+      status.campusReachable == null ? '' : '校内 SSH ' + (status.campusReachable ? '可达' : '暂不可达')
     ].filter(Boolean);
     message('vpn-probe', probe.join(' · '));
     const history = (status.history || []).slice(-12).reverse();
     $('vpn-history-empty').hidden = history.length > 0;
     fillList('vpn-history', history, row => {
-      const labelsByAction = { ...operations, latency: '刷新延迟', agy: '启动 agy', 'disconnect-agy': '停止 agy' };
+      const labelsByAction = { ...operations, latency: '刷新延迟' };
       const result = { started: '开始', completed: '完成', 'not-completed': '未完成' };
       const line = el('li');
       line.append(el('span', '', row.action === 'phase' ? labels[row.result] || '状态变化' : (labelsByAction[row.action] || 'VPN 操作') + ' · ' + result[row.result]),
@@ -155,8 +144,8 @@
     try {
       const response = await api('vpn-' + op, data);
       if (response.canceled) { if (state) render(state); return; }
-      if (op === 'diagnostics' || op === 'agy-settings') {
-        notice = op === 'diagnostics' ? '已复制脱敏诊断' : '已复制 PowerShell 代理命令';
+      if (op === 'diagnostics') {
+        notice = '已复制脱敏诊断';
         render(state);
       } else {
         statusUnavailable = false;
@@ -184,14 +173,6 @@
     if (!details.hidden && state?.dormant) request('status');
   };
   region.onchange = () => { if (state) render(state); };
-  mode.onchange = () => { if (state) render(state); };
-  mode.addEventListener('pointerdown', event => {
-    const target = event.target.closest('label')?.querySelector('input');
-    if (!target || !mode.disabled || !state?.connected || target.checked) return;
-    const hint = '请先断开，再切换代理范围。';
-    notice = hint; render(state);
-    setTimeout(() => { if (notice === hint) { notice = ''; render(state); } }, 3500);
-  });
   const retryStatus = () => request(state?.imported || statusUnavailable ? 'overview' : 'prepare');
   $('vpn-retry-status').onclick = retryStatus;
   $('vpn-load-regions').onclick = async () => {
@@ -199,21 +180,43 @@
     await request('status');
     if (!region.hidden && (document.activeElement === trigger || document.activeElement === document.body)) region.focus();
   };
-  const choices = () => ({ region: region.value, mode: selectedMode() });
+  const choices = () => ({ region: region.value });
   window.managerVpn = { retry: retryStatus, toggle: () => request(state?.connected || state?.proxyPort ? 'disconnect' : 'connect', choices()) };
   $('vpn-connect').onclick = () => request('connect', choices());
-  $('vpn-codex').onclick = () => request('open-codex', choices());
+  let launching = false;
+  async function launchCodex() {
+    if (launching || state?.busy) return;
+    launching = true;
+    $('vpn-codex').disabled = true;
+    actionError = '';
+    notice = '正在准备 Codex…';
+    if (state) render(state);
+    try {
+      const response = await api('vpn-open-codex', choices());
+      notice = response.notice || '';
+      if (response.result) state = response.result;
+    } catch (error) {
+      notice = '';
+      actionError = error.message;
+    } finally {
+      launching = false;
+      if (state) render(state);
+      const hint = notice;
+      if (hint) setTimeout(() => { if (notice === hint && state) { notice = ''; render(state); } }, 4000);
+    }
+  }
+  $('vpn-codex').onclick = launchCodex;
   for (const [id, op] of Object.entries({ disconnect: 'disconnect', 'cancel-connect': 'cancel-connect',
     'refresh-latency': 'latency', benchmark: 'benchmark', 'cancel-benchmark': 'cancel-benchmark',
     'check-sources': 'check-sources', 'update-researchlab': 'update-researchlab',
-    'import-v2ray': 'import-v2ray', 'import-clash': 'import-clash', diagnostics: 'diagnostics', shutdown: 'shutdown', 'agy-settings': 'agy-settings' })) {
+    'import-v2ray': 'import-v2ray', 'import-clash': 'import-clash', diagnostics: 'diagnostics', shutdown: 'shutdown' })) {
     $('vpn-' + id).onclick = () => request(op);
   }
-  $('vpn-agy').onclick = () => request(state?.agyActive ? 'disconnect-agy' : 'agy');
   for (const [id, key] of [['auto-connect', 'autoConnect'], ['auto-recover', 'autoRecover']]) {
     $('vpn-' + id).onchange = event => request('set-preference', { key, value: event.target.checked });
   }
   window.codexManager.onTrayAction(({ action }) => {
+    if (action === 'vpn-open-codex') launchCodex();
     if (action === 'vpn') workspace.scrollIntoView({ block: 'nearest' });
     if (action === 'vpn-startup-failed') {
       actionError = '启动后连接未完成，请检查旧 VPN 是否仍在运行。';
@@ -221,5 +224,7 @@
     }
   });
   request('overview');
-  setInterval(() => { if (!statusUnavailable) request('overview'); }, 1350);
+  setInterval(() => { if (!document.hidden && !statusUnavailable) request('overview'); }, 1350);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) request('overview'); });
+  window.addEventListener('online', () => api('network-online').catch(() => {}));
 })();

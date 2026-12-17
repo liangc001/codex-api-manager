@@ -84,12 +84,12 @@ test('expired snapshots remain visible as stale; corrupt snapshots and unknown C
 
 test('official CLI usage uses the dedicated proxy, bounded hidden process and cancellation without exposing raw output', async () => {
   const calls = [], cli = new runtime.AgyCli({ home: os.tmpdir(), environment: { GEMINI_API_KEY: 'private-key' },
-    proxy: async signal => { signal?.throwIfAborted(); return 'http://127.0.0.1:10838'; },
+    proxy: async signal => { signal?.throwIfAborted(); return 'http://127.0.0.1:10839'; },
     execute: async (...args) => { calls.push(args); return { stdout: JSON.stringify(payload()) }; } });
   cli.requireInstallation = async () => 'C:\\fixture\\agy.exe';
   assert.deepEqual(await cli.usage(), payload());
   const [file, args, options] = calls[0]; assert.equal(file, 'C:\\fixture\\agy.exe'); assert.deepEqual(args, ['usage', '--json']);
-  assert.equal(options.windowsHide, true); assert.equal(options.timeout, 30000); assert.equal(options.env.HTTPS_PROXY, 'http://127.0.0.1:10838'); assert.equal(options.env.GEMINI_API_KEY, undefined);
+  assert.equal(options.windowsHide, true); assert.equal(options.timeout, 30000); assert.equal(options.env.HTTPS_PROXY, 'http://127.0.0.1:10839'); assert.equal(options.env.GEMINI_API_KEY, undefined);
   cli.execute = async () => { throw new Error('private-token-and-email'); };
   await assert.rejects(cli.usage(), error => !error.message.includes('private-token'));
   cli.execute = async () => ({ stdout: 'private-non-json' }); await assert.rejects(cli.usage(), /未返回额度/);
@@ -99,7 +99,7 @@ test('official CLI usage uses the dedicated proxy, bounded hidden process and ca
 test('canceling quota waits for the owned CLI process to close before allowing account changes', async () => {
   const child = new EventEmitter(); let started = false, complete = false;
   const abort = new AbortController();
-  const cli = new runtime.AgyCli({ home: os.tmpdir(), proxy: async () => 'http://127.0.0.1:10838', execute: (_file, _args, { signal }) => {
+  const cli = new runtime.AgyCli({ home: os.tmpdir(), proxy: async () => 'http://127.0.0.1:10839', execute: (_file, _args, { signal }) => {
     const task = new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); });
     task.child = child; started = true; return task;
   } });
@@ -117,14 +117,14 @@ test('native Windows quota child preserves JSON and proxy environment, and is go
   try {
     await fs.writeFile(source, `using System;using System.IO;using System.Threading;using System.Diagnostics;
 class Probe { static int Main(string[] args) {
- if(args.Length!=2 || args[0]!="usage" || args[1]!="--json" || Environment.GetEnvironmentVariable("HTTPS_PROXY")!="http://127.0.0.1:10838") return 9;
+ if(args.Length!=2 || args[0]!="usage" || args[1]!="--json" || Environment.GetEnvironmentVariable("HTTPS_PROXY")!="http://127.0.0.1:10839") return 9;
  if(Environment.GetEnvironmentVariable("SWITCHBOARD_AGY_TEST_BLOCK")=="1") {
   File.WriteAllText(Environment.GetEnvironmentVariable("SWITCHBOARD_AGY_TEST_READY"),Process.GetCurrentProcess().Id.ToString());while(true) Thread.Sleep(100);
  } Console.WriteLine(@"${JSON.stringify(payload()).replaceAll('"', '""')}");return 0;
 } }`);
     await promisify(execFile)(path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'), ['/nologo', '/out:' + file, source], { windowsHide: true });
     const environment = { ...process.env, SWITCHBOARD_AGY_TEST_READY: ready };
-    const cli = new runtime.AgyCli({ home: root, environment, proxy: async () => 'http://127.0.0.1:10838' }); cli.requireInstallation = async () => file;
+    const cli = new runtime.AgyCli({ home: root, environment, proxy: async () => 'http://127.0.0.1:10839' }); cli.requireInstallation = async () => file;
     assert.deepEqual(await cli.usage(), payload());
     environment.SWITCHBOARD_AGY_TEST_BLOCK = '1';
     pending = cli.usage({ signal: abort.signal }).catch(error => error);

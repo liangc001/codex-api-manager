@@ -10,13 +10,13 @@ const advice = {
   model: ['模型不可用', '核对模型名称；请服务商检查分组和上游模型权限。'],
   limited: ['上游限流', '稍后重试，或在服务商后台更换可用分组。'],
   quota: ['额度不足', '检查服务商后台的余额、套餐和 Key 限额。'],
-  endpoint: ['接口地址不正确', '检查 API 地址是否包含 /v1，是否支持 Responses 接口。'],
+  endpoint: ['接口地址不正确', '检查 API 地址与服务商支持的接口协议。'],
   redirect: ['接口发生跳转', '填写最终 API 地址；测试不会携带 Key 跟随跳转。'],
   timeout: ['连接超时', '稍后重试，检查网络和服务商是否正常。'],
   certificate: ['HTTPS 证书校验失败', '核对地址或联系服务商修复证书。'],
   network: ['无法连接', '检查地址、网络、代理和服务商状态。'],
   upstream: ['上游服务异常', '稍后重试，或联系服务商排查。'],
-  format: ['响应不完整或不兼容', '请服务商检查 Responses 接口和流式响应格式。'],
+  format: ['响应不完整或不兼容', '请服务商检查接口协议和流式响应格式。'],
   rejected: ['请求被拒绝', '核对模型和服务商配置，或导出诊断信息排查。'],
 };
 
@@ -68,7 +68,11 @@ async function readBounded(response, onLine) {
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-export async function testConnection(profile, key, fetcher = fetch) {
+function deadline(signal) {
+  const timeout = AbortSignal.timeout(45000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+export async function testConnection(profile, key, fetcher = fetch, signal) {
   const start = Date.now(); let status;
   const result = kind => safeTestResult({ kind, httpStatus: status, durationMs: Date.now() - start, checkedAt: new Date().toISOString() });
   try {
@@ -77,7 +81,7 @@ export async function testConnection(profile, key, fetcher = fetch) {
       const response = await fetcher(profile.url + '/v1/messages', { method: 'POST', redirect: 'manual', credentials: 'omit',
         headers: { ...anthropicHeaders(key, profile.auth), 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: profile.model, max_tokens: 12, messages: [{ role: 'user', content: '你好' }] }),
-        signal: AbortSignal.timeout(45000) });
+        signal: deadline(signal) });
       status = response.status;
       if (status >= 300 && status < 400) { await response.body?.cancel(); return result('redirect'); }
       let raw; try { raw = JSON.parse(await readBounded(response)); } catch {}
@@ -88,7 +92,7 @@ export async function testConnection(profile, key, fetcher = fetch) {
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: profile.model, instructions: 'Reply briefly in Chinese.',
         input: [{ role: 'user', content: [{ type: 'input_text', text: '你好' }] }], store: false, stream: true }),
-      signal: AbortSignal.timeout(45000) });
+      signal: deadline(signal) });
     status = response.status;
     if (status >= 300 && status < 400) { await response.body?.cancel(); return result('redirect'); }
     if (!response.ok) {
@@ -120,6 +124,48 @@ export async function testConnection(profile, key, fetcher = fetch) {
     return result(error.name === 'TimeoutError' || error.name === 'AbortError' ? 'timeout'
       : /CERT|SSL|TLS|SELF_SIGNED/.test(code) ? 'certificate'
       : error.message === 'response-size' ? 'format' : 'network');
+  }
+}
+
+// DSH 走 Anthropic Messages 协议（x-api-key + anthropic-version），绝非 Codex /responses。
+// profile.url 已是 messagesApiRoot（含 /v1），故端点为 url + '/messages'。
+export async function dshTestConnection(profile, key, fetcher = fetch, signal) {
+  const start = Date.now(); let status;
+  const result = kind => safeTestResult({ kind, httpStatus: status, durationMs: Date.now() - start, checkedAt: new Date().toISOString() });
+  try {
+    if (!profile.model) return result('model');
+    if (typeof key !== 'string' || !key) return result('auth');
+    const response = await fetcher(profile.url + '/messages', { method: 'POST', redirect: 'error', credentials: 'omit',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({ model: profile.model, max_tokens: 12, messages: [{ role: 'user', content: '你好' }], stream: true }),
+      signal: deadline(signal) });
+    status = response.status;
+    if (!response.ok) {
+      const body = await readBounded(response); let raw;
+      try { raw = JSON.parse(body); } catch {}
+      return result(classifyFailure(status, raw?.error?.message || raw?.message, raw?.error?.type || raw?.code));
+    }
+    let kind = 'format';
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      await readBounded(response, line => {
+        if (!line.startsWith('data:')) return false;
+        let event; try { event = JSON.parse(line.slice(5).trim()); } catch { return false; }
+        if (event.type === 'message_stop') { kind = 'ok'; return true; }
+        if (event.type === 'error') { kind = classifyFailure(status, event.error?.message, event.error?.type); return true; }
+        return false;
+      });
+    } else {
+      let raw; try { raw = JSON.parse(await readBounded(response)); } catch {}
+      if (raw?.type === 'message' && Array.isArray(raw.content)) kind = 'ok';
+      else if (raw?.error) kind = classifyFailure(status, raw.error.message, raw.error.type);
+    }
+    return result(kind);
+  } catch (error) {
+    const code = error.cause?.code || error.code || '';
+    return result(error.name === 'TimeoutError' || error.name === 'AbortError' ? 'timeout'
+      : /CERT|SSL|TLS|SELF_SIGNED/.test(code) ? 'certificate'
+      : error.message === 'response-size' ? 'format'
+      : error.cause?.message === 'unexpected redirect' ? 'redirect' : 'network');
   }
 }
 

@@ -49,6 +49,8 @@ try {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.locator('.profile').nth(1).waitFor();
+  assert.ok(await page.locator('#monitor-panel').isHidden());
+  await page.locator('#monitor-open').click();
   await page.locator('#monitor-toggle').check();
   await page.waitForFunction(() => !document.body.classList.contains('busy'));
   const send = model => fetch(controller.monitor.localUrl + '/responses', { method: 'POST', headers: { Authorization: `Bearer ${controller.monitor.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, input: 'not logged' }) });
@@ -56,6 +58,10 @@ try {
   const limited = await send('limited'); await limited.text();
   await page.waitForFunction(() => document.querySelector('#monitor-stats .metric strong').textContent === '2');
   assert.equal(controller.monitor.summary().limited, 1);
+  await page.locator('#monitor-open').click();
+  assert.ok(await page.locator('#monitor-panel').isHidden());
+  assert.equal(controller.monitor.summary().active, 2);
+  await page.locator('#monitor-open').click();
   await page.locator('#request-details summary').click();
   await page.waitForFunction(() => document.querySelector('#request-count').textContent === '3');
   await fs.mkdir('test-output', { recursive: true });

@@ -16,10 +16,22 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
     private bool imported = File.Exists(Path.Combine(Paths.Data, "portable.key"));
     internal bool Exited { get; private set; }
 
-    private sealed class ScopedProxy(ProfileStore store) : ISystemProxy
+    private string SystemRoute(int port)
+    {
+        try
+        {
+            var active = ProxySnapshot.ReadEffective();
+            if (active.Enable != 1) return "未接管";
+            if (active.Server != $"127.0.0.1:{port}") return "其他代理";
+            return proxy?.System == true && proxy.BypassMatches ? "已生效" : "请核对分流";
+        }
+        catch { return "无法核对"; }
+    }
+
+    private sealed class ScopedProxy(ProfileStore store, bool fixture) : ISystemProxy
     {
         private readonly ProxyGuard guard = new(() => Configuration.BypassFor(store.Policy));
-        internal bool System { get; set; }
+        internal bool System => !fixture;
         public bool IsOwned => !System || guard.IsOwned;
         public bool BypassMatches => !System || guard.BypassMatches;
         public void ProtectLifetime() => guard.ProtectLifetime();
@@ -35,7 +47,7 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
         try { store = PortableImport.Open(Paths.BackendHome!); }
         catch { throw new BrokerError("VPN 数据不完整或密钥无效，已保留现有数据，请恢复备份。"); }
         profiles = store;
-        proxy = new ScopedProxy(store);
+        proxy = new ScopedProxy(store, fixture);
         Func<int, CancellationToken, Task<Health>>? probe = null;
         Func<int, CancellationToken, Task<LatencySample>>? latency = null;
         if (fixture)
@@ -71,15 +83,16 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
         {
             version = 1, imported, phase = state?.Phase ?? "disconnected", connected = state?.Connected == true,
             busy = command is { IsCompleted: false } || state?.Busy == true, operation, error = lastError, notice,
-            mode = proxy?.System == true ? "system" : "app", requestedRegion = state?.RequestedRegion,
-            preferredRegion = s?.Preferences.Value.LastRegion, preferredMode = s?.Preferences.Value.LastMode,
+            mode = fixture ? "app" : "system", requestedRegion = state?.RequestedRegion,
+            preferredRegion = s?.Preferences.Value.LastRegion, preferredMode = "system",
             autoConnect = s?.Preferences.Value.AutoConnect == true, autoRecover = s?.Preferences.Value.AutoRecover != false,
             country = health?.Country, exitIp = diagnostic ? null : health?.ExitIp,
             checkedAt = health?.CheckedAt, probeMs = health?.Milliseconds,
             campusReachable = health?.SchoolChecked == true ? health.SchoolOk : (bool?)null,
+            systemRoute = fixture || s?.CurrentPort is not int port ? "未接管" : SystemRoute(port),
             history = history.ToArray(),
             latencyMs = s?.Latency?.Milliseconds, latencyAt = s?.Latency?.CheckedAt, checkingLatency = s?.Latency?.Checking == true, healthy = health?.InternetOk,
-            proxyPort = s?.OrdinaryEndpoint, agyPort = s?.AgyPort, agyReady = s?.AgyPort.HasValue == true, agyActive = s?.AgyActive == true || operation == "agy",
+            proxyPort = s?.OrdinaryEndpoint,
             sources = s == null ? null : ProfileStore.Ids.Select(id => new { id, status = s.SourceStatus(id) }),
             hasSubscription = !diagnostic && File.Exists(Path.Combine(Paths.Data, "subscription.protected")),
             rankingBusy = s?.RankingBusy == true, rankingStatus = s?.RankingStatus,
@@ -128,7 +141,7 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
             case "import-v2ray":
             {
                 var s = Service();
-                if (s.OrdinaryEndpoint != null || s.State.Busy || s.AgyActive || s.RankingBusy)
+                if (s.OrdinaryEndpoint != null || s.State.Busy || s.RankingBusy)
                     throw new BrokerError("请先断开线路并结束测速，再导入配置。");
                 string input = Path.GetFullPath(request["directory"]!.GetValue<string>());
                 Start(op, async () =>
@@ -147,25 +160,20 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
                 }, "配置已导入。");
                 break;
             }
-            case "agy-settings":
-                if (service?.AgyPort is not int port) throw new BrokerError("请先启动 agy 美国代理。");
-                return new { version = 1, text = AgyLaunch.PowerShellSettings(port) };
             case "connect":
             case "open-codex":
             {
                 if (op == "open-codex" && fixture) throw new BrokerError("测试模式不启动外部应用。");
                 var s = Service();
                 string region = request["region"]?.GetValue<string>() ?? s.Preferences.Value.LastRegion;
-                string mode = request["mode"]?.GetValue<string>() ?? s.Preferences.Value.LastMode;
-                if (mode is not ("app" or "system") || (fixture && mode == "system")) throw new BrokerError("无效的代理模式。");
+                string mode = fixture ? "app" : "system";
+                if (request["mode"]?.GetValue<string>() is string requested && requested != mode)
+                    throw new BrokerError("无效的代理模式。");
                 if (!Regions(s).Any(r => r.Code == region)) throw new BrokerError("请选择列表中的地区。");
-                if ((s.OrdinaryEndpoint != null || s.State.Connected || s.State.Busy) && proxy!.System != (mode == "system"))
-                    throw new BrokerError("请先断开，再切换代理模式。");
                 if (command is { IsCompleted: false }) throw new BrokerError("正在处理另一项 VPN 操作。");
                 connectCancellation?.Dispose();
                 connectCancellation = new();
                 var ct = connectCancellation.Token;
-                proxy!.System = mode == "system";
                 Start(op, async () =>
                 {
                     ct.ThrowIfCancellationRequested();
@@ -195,13 +203,6 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
                 _ = Service().MeasureRegions(); break;
             case "cancel-benchmark": service?.CancelRegionScan(); break;
             case "latency": if (service != null) Start(op, service.RefreshLatency); break;
-            case "agy":
-                if (fixture) throw new BrokerError("测试模式不启用 agy。");
-                Start(op, async () => { await Service().ConnectAgy(); }); break;
-            case "disconnect-agy":
-                if (operation == "agy") service?.CancelAgy();
-                else if (service != null) Start(op, service.DisconnectAgy);
-                break;
             case "shutdown": await DisposeAsync(); break;
             default: throw new BrokerError("未知 VPN 操作。");
         }
@@ -225,11 +226,13 @@ internal sealed class BrokerFacade(bool fixture, int basePort, int relayPort) : 
             try { await action(); notice = success; }
             catch (SocketException) { lastError = "普通代理端口被占用，未更改现有代理。"; }
             catch (OperationCanceledException) { lastError = "已取消。"; }
+            catch (UnauthorizedAccessException) { lastError = "VPN 无法访问运行文件，请检查目录写入权限。"; }
+            catch (ProxyActivationError e) { lastError = e.Message; }
+            catch (InvalidOperationException e) when (e.Message is "系统代理设置未生效。" or "无法核对 Windows 当前使用的代理。" or "系统正在使用自动代理脚本，请先在 Windows 中关闭自动代理脚本，再连接。" or "暂无可用的延迟实测结果，请检查网络后重新测速。" or "网络已变化，请重新连接并测速。") { lastError = e.Message; }
             catch { lastError = name switch {
                 "import" => "导入失败。请确认所选目录包含完整 data、原配密钥和 cores。",
-                "connect" => "未能连接所选地区；不会自动换到其他地区。",
+                "connect" => "未能完成出口验证，请在地区测速中查看可用线路。",
                 "open-codex" => "未能打开 Codex。请确认已安装，且已保存工作并完全退出已有 Codex。",
-                "agy" => "agy 美国线路未能就绪。",
                 "import-clash" or "import-v2ray" => "配置导入失败，已保留原配置。",
                 "update-researchlab" => "ResearchLab 更新失败，已保留原配置。",
                 _ => "VPN 操作未完成，请检查脱敏诊断。"

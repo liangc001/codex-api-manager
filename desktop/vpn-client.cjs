@@ -1,4 +1,5 @@
 const net = require('node:net');
+const { brokerError } = require('./broker-runtime.cjs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
@@ -31,8 +32,8 @@ function exchange(pipe, op, input, timeout) {
 }
 
 class VpnClient {
-  constructor({ executable, home, launch = spawn, fixtureArgs }) {
-    Object.assign(this, { executable, home, launch, fixtureArgs });
+  constructor({ executable, home, launch = spawn, fixtureArgs, resolveExecutable }) {
+    Object.assign(this, { executable, home, launch, fixtureArgs, resolveExecutable });
     this.tail = Promise.resolve();
     this.expectedProxy = false;
   }
@@ -49,16 +50,29 @@ class VpnClient {
       this.pipe = '\\\\.\\pipe\\' + name;
       const args = this.fixtureArgs ? ['--fixture', name, String(process.pid), ...this.fixtureArgs] : ['--serve', name, String(process.pid), this.home];
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(OPENAI_|ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN$|CODEX_API_|GH_TOKEN$|GITHUB_TOKEN$)/i.test(key)));
-      const child = this.launch(this.executable, args, { env, cwd: path.dirname(this.executable), stdio: 'ignore', windowsHide: true });
+      let child;
+      try {
+        const executable = this.resolveExecutable ? await this.resolveExecutable() : this.executable;
+        const managed = typeof executable !== 'string';
+        if (managed) args.unshift(executable.entry);
+        child = this.launch(managed ? executable.host : executable, args, {
+          env, cwd: path.dirname(managed ? executable.entry : executable), stdio: 'ignore', windowsHide: true
+        });
+      } catch (e) { throw new Error(brokerError(e)); }
       this.child = child; this.failure = '';
       this.finished = new Promise(resolve => {
         const finish = failure => {
-          if (this.child === child) this.child = null;
+          if (this.child !== child) return;
+          this.child = null;
           this.failure = failure;
           resolve();
         };
-        child.once('error', () => finish('无法启动 VPN broker，请先构建或解压完整版本。'));
+        child.once('error', e => finish(brokerError(e)));
         child.once('exit', code => finish(code === 12 ? '旧 VPN 或另一份集成服务正在运行。请先从托盘退出它。'
+          : code === 15 ? '上次系统代理尚未恢复，请检查 Windows 代理设置。'
+          : code === 16 ? 'VPN 运行文件读写失败，请检查磁盘空间及文件占用。'
+          : code === 14 ? '无法监听切换台退出，请从托盘退出后重新启动。'
+          : code === 13 ? 'Windows 拒绝访问 VPN 运行目录或配置，请检查当前用户权限。'
           : code === 0 ? '' : 'VPN 服务退出。请检查本机运行目录和配置。'));
       });
     }
@@ -100,36 +114,17 @@ class VpnClient {
     return null;
   }
   readyAgyProxy() {
-    return this.child && this.last?.agyReady && (this.last.agyPort == null || this.last.agyPort === 10838)
-      ? 'http://127.0.0.1:10838' : null;
+    const state = this.last;
+    return this.child && state?.mode === 'system' && state.connected && state.phase === 'connected' &&
+      state.systemRoute === '已生效' && state.proxyPort === 10839 ? 'http://127.0.0.1:10839' : null;
   }
-  async agyProxy({ timeout = 180000, signal } = {}) {
-    let started = false;
-    try {
-      if (signal?.aborted) throw new Error('已取消启动 agy。');
-      let status = await this.call('status');
-      if (signal?.aborted) throw new Error('已取消启动 agy。');
-      if (status.agyReady && (status.agyPort === 10838 || status.agyPort == null)) return 'http://127.0.0.1:10838';
-      if (!status.agyActive && status.operation !== 'agy') { started = true; status = await this.call('agy'); }
-      const deadline = Date.now() + timeout;
-      while (Date.now() < deadline) {
-        if (status.agyReady) {
-          if (status.agyPort != null && status.agyPort !== 10838) throw new Error('agy 专用代理端口不正确。');
-          return 'http://127.0.0.1:10838';
-        }
-        if (!status.agyActive && status.operation !== 'agy') throw new Error(status.error || 'agy 专用代理未能连接，请重试。');
-        if (signal?.aborted) throw new Error('已取消启动 agy。');
-        await delay(350, undefined, { signal });
-        status = await this.call('status');
-      }
-      throw new Error('agy 专用代理连接超时，请在 VPN 线路详情中重试。');
-    } catch (error) {
-      if (signal?.aborted) {
-        if (started) await this.call('disconnect-agy').catch(() => {});
-        throw new Error('已取消启动 agy。');
-      }
-      throw error;
-    }
+  async agyProxy({ signal } = {}) {
+    if (signal?.aborted) throw new Error('已取消启动 agy。');
+    if (this.child) await this.call('status');
+    if (signal?.aborted) throw new Error('已取消启动 agy。');
+    const proxy = this.readyAgyProxy();
+    if (!proxy) throw new Error('请先连接 VPN 并确认系统代理已生效。');
+    return proxy;
   }
   async close() { await this.call('shutdown'); }
 }
@@ -158,4 +153,40 @@ function childProxyEnvironment(proxy) {
   return proxy ? { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy, NO_PROXY: 'localhost,127.0.0.1,::1' } : {};
 }
 
-module.exports = { VpnClient, createVpnNetwork, childProxyEnvironment };
+async function openVpnCodex(vpn, options, restarter, confirm, stopping) {
+  const target = await restarter.probe();
+  let state = await vpn.call('status');
+  const region = options.region || state.preferredRegion;
+  const mode = 'system';
+  const ready = s => s.connected && s.proxyPort && s.mode === mode && s.requestedRegion === region &&
+    s.phase === 'connected' && s.healthy !== false;
+  if (state.busy) throw new Error('VPN 正忙，请稍后重试。');
+  const already = target.running && target.relay === 'http://127.0.0.1:' + state.proxyPort && !!state.proxyPort;
+  if (target.running && !already && !await confirm()) return { canceled: true };
+  if (stopping()) throw new Error('正在退出，已取消启动。');
+  if (!ready(state)) {
+    state = await vpn.call('connect', { region, mode });
+    const deadline = Date.now() + 120000;
+    while (state.busy && !stopping() && Date.now() < deadline) {
+      await delay(300);
+      state = await vpn.call('status');
+    }
+    if (state.error) throw new Error(state.error);
+  }
+  if (!ready(state) || stopping()) throw new Error('所选线路尚未就绪，未重启 Codex。');
+  const proxy = 'http://127.0.0.1:' + state.proxyPort;
+  const live = await restarter.probe();
+  if (live.running && live.relay === proxy) return { notice: 'Codex 已通过当前代理运行' };
+  if (already || live.running && (!target.running || live.startedAt !== target.startedAt))
+    throw new Error('Codex 运行状态已变化，请重新点击打开。');
+  const latest = await vpn.call('status');
+  if (stopping() || latest.busy || !ready(latest) || latest.proxyPort !== state.proxyPort)
+    throw new Error('线路已变化，未重启 Codex。');
+  await restarter.restart(live, { proxy });
+  const opened = await restarter.probe();
+  if (!opened.running || opened.relay !== proxy)
+    throw new Error('未能确认 Codex 使用当前代理，请检查 Codex 窗口。');
+  return { notice: '已通过 VPN 打开 Codex' };
+}
+
+module.exports = { VpnClient, createVpnNetwork, childProxyEnvironment, openVpnCodex };

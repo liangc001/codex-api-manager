@@ -94,24 +94,26 @@ test('portable agy accounts preserve a new computer login and isolate old recove
   await fs.unlink(path.join(moved, 'secrets.key')); await assert.rejects(portableCodec(moved), /缺少 secrets.key/);
 }));
 
-test('agy child environment uses only the ready dedicated proxy and removes inherited alternative auth', () => {
+test('agy child environment uses only the ready shared proxy and removes inherited alternative auth', () => {
   const result = runtime.agyEnvironment({ Keep: 'yes', https_proxy: 'wrong', AGY_ADC_AUTH: '1', GEMINI_API_KEY: 'secret',
-    GOOGLE_APPLICATION_CREDENTIALS: 'file', SSH_CONNECTION: 'remote' }, 'http://127.0.0.1:10838');
-  assert.equal(result.HTTPS_PROXY, 'http://127.0.0.1:10838'); assert.equal(result.HTTP_PROXY, result.HTTPS_PROXY); assert.equal(result.ALL_PROXY, result.HTTPS_PROXY);
+    GOOGLE_APPLICATION_CREDENTIALS: 'file', SSH_CONNECTION: 'remote' }, 'http://127.0.0.1:10839');
+  assert.equal(result.HTTPS_PROXY, 'http://127.0.0.1:10839'); assert.equal(result.HTTP_PROXY, result.HTTPS_PROXY); assert.equal(result.ALL_PROXY, result.HTTPS_PROXY);
   for (const name of ['https_proxy', 'AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'SSH_CONNECTION']) assert.equal(result[name], undefined);
   assert.equal(result.Keep, 'yes');
-  assert.throws(() => runtime.agyEnvironment({}, 'http://127.0.0.1:10839'), /专用代理/);
+  assert.throws(() => runtime.agyEnvironment({}, 'http://127.0.0.1:10838'), /系统代理/);
 });
 
-test('dedicated proxy preparation waits for agy and cancellation stops only the connection started by this request', async () => {
+test('agy shares the normal VPN and cannot start or stop a second connection', async () => {
   const client = new vpn.VpnClient({}), operations = [];
-  let status = { agyReady: false, agyActive: false }, checks = 0;
-  client.call = async op => { operations.push(op); if (op === 'agy') status = { agyActive: true, operation: 'agy' };
-    else if (op === 'status' && ++checks > 2) status = { agyActive: true, agyReady: true, agyPort: 10838 }; return status; };
-  assert.equal(await client.agyProxy({ timeout: 3000 }), 'http://127.0.0.1:10838'); assert.ok(operations.includes('agy'));
-  const abort = new AbortController(); status = { agyReady: false, agyActive: false }; checks = 0;
-  client.call = async op => { operations.push(op); if (op === 'agy') { abort.abort(); return { agyActive: true, operation: 'agy' }; } return status; };
-  await assert.rejects(client.agyProxy({ signal: abort.signal }), /已取消/); assert.equal(operations.at(-1), 'disconnect-agy');
+  await assert.rejects(client.agyProxy(), /请先连接/);
+  client.child = {};
+  client.call = async op => { operations.push(op); };
+  client.last = { connected: true, phase: 'connected', proxyPort: 10839, mode: 'system', systemRoute: '已生效' };
+  assert.equal(await client.agyProxy(), 'http://127.0.0.1:10839');
+  client.last.systemRoute = '其他代理';
+  await assert.rejects(client.agyProxy(), /请先连接/);
+  await assert.rejects(client.agyProxy({signal: AbortSignal.abort()}), /已取消/);
+  assert.deepEqual(operations, ['status', 'status']);
 });
 
 test('native Windows credential CRUD and conflict protection operate only in a unique synthetic test namespace', { skip: process.platform !== 'win32' }, async () => {
@@ -129,7 +131,7 @@ test('native Windows credential CRUD and conflict protection operate only in a u
 
 test('official agy login runner waits for login-only process exit and never launches the Gemini npm command', () => fixture(async ({ accounts, bridge, root }) => {
   const original = structuredClone(bridge.value), calls = [], children = [];
-  const cli = new runtime.AgyCli({ root: path.join(root, 'login'), home: root, accounts, proxy: async () => 'http://127.0.0.1:10838',
+  const cli = new runtime.AgyCli({ root: path.join(root, 'login'), home: root, accounts, proxy: async () => 'http://127.0.0.1:10839',
     processes: async () => [], launch: (file, args, options) => {
       calls.push({ file, args, options }); const child = new EventEmitter(); child.pid = 123; child.unref = () => {};
       child.kill = () => { process.nextTick(() => child.emit('exit', 1)); return true; }; children.push(child);
@@ -143,7 +145,7 @@ test('official agy login runner waits for login-only process exit and never laun
   assert.equal((await cli.pollLogin()).phase, 'waiting'); assert.equal(accounts.store.accounts.length, 0);
   children[0].emit('exit', 0); assert.equal((await cli.pollLogin()).phase, 'complete'); assert.deepEqual(bridge.value, original);
   await cli.open(); assert.deepEqual(calls[1].args, ['--settings', '{"modelProvider":""}']);
-  assert.equal(calls[1].options.env.HTTPS_PROXY, 'http://127.0.0.1:10838');
+  assert.equal(calls[1].options.env.HTTPS_PROXY, 'http://127.0.0.1:10839');
   await cli.beginLogin(); bridge.value = entry('canceled@example.invalid', 'canceled'); await cli.cancelLogin();
   assert.deepEqual(bridge.value, original); assert.equal(accounts.store.accounts.length, 1);
 }));
@@ -163,7 +165,7 @@ test('an immediately exited console is observed, while an unconfirmed login proc
   const original = structuredClone(bridge.value);
   let early = true;
   const cli = new runtime.AgyCli({ root: path.join(root, 'login'), home: root, accounts,
-    proxy: async () => 'http://127.0.0.1:10838', processes: async () => [], launch: () => {
+    proxy: async () => 'http://127.0.0.1:10839', processes: async () => [], launch: () => {
       const child = new EventEmitter(); child.pid = 123; child.unref = () => {};
       child.kill = () => false; child.hasExited = () => false;
       if (early) child.exitCode = 7;

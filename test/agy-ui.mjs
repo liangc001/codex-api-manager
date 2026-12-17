@@ -51,7 +51,7 @@ try {
     AgyCli.prototype.usage = async ({ signal, onReady }) => {
       app.agyQA.quotaCalls++; onReady?.();
       if (app.agyQA.quotaMode === 'block') return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('已取消')), { once: true }));
-      if (app.agyQA.quotaMode === 'error') throw new Error('额度查询超时，请检查 agy 专用代理后重试。');
+      if (app.agyQA.quotaMode === 'error') throw new Error('额度查询超时，请检查 VPN后重试。');
       return { response: 'must-not-show-raw-response', command: { name: 'usage', data: { groups: [
         { name: 'Gemini Models', buckets: [
           { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: .72, reset_time: null },
@@ -69,7 +69,7 @@ try {
         if (signal?.aborted) reject(new Error('已取消启动 agy。'));
         else signal?.addEventListener('abort', () => reject(new Error('已取消启动 agy。')), { once: true });
       });
-      return 'http://127.0.0.1:10838';
+      return 'http://127.0.0.1:10839';
     };
     AgyCli.prototype.start = async function(file, args, options) {
       app.agyQA.starts.push({ file, args, proxy: options.env.HTTPS_PROXY, hasApiKey: !!options.env.GEMINI_API_KEY, hasAdc: !!options.env.AGY_ADC_AUTH });
@@ -91,7 +91,7 @@ try {
   await page.locator('#agy-open').click();
   await until(async () => (await app.evaluate(({ app }) => app.agyQA.starts)).length === 1);
   let starts = await app.evaluate(({ app }) => app.agyQA.starts);
-  assert.equal(starts[0].proxy, 'http://127.0.0.1:10838');
+  assert.equal(starts[0].proxy, 'http://127.0.0.1:10839');
   assert.equal(starts[0].hasApiKey, false); assert.equal(starts[0].hasAdc, false);
   assert.deepEqual(starts[0].args, ['--settings', '{"modelProvider":""}']);
   await page.locator('#agy-save-current').click();
@@ -145,7 +145,7 @@ try {
   assert.equal(await page.locator('#agy-current-email').textContent(), 'team@example.invalid');
   await app.evaluate(({ app }) => { app.agyQA.blockProxy = true; });
   await page.locator('#agy-open').click();
-  await page.locator('#agy-login-message').filter({ hasText: '专用代理' }).waitFor();
+  await page.locator('#agy-login-message').filter({ hasText: '检查 VPN' }).waitFor();
   await page.locator('#agy-cancel-login').click();
   await until(async () => await page.locator('#agy-open').isEnabled());
   assert.equal((await app.evaluate(({ app }) => app.agyQA.starts)).length, 3, 'Canceled proxy preparation must not launch a terminal.');
@@ -198,6 +198,6 @@ try {
   const encrypted = await fs.readFile(path.join(root, 'data/agy-accounts.enc'), 'utf8');
   assert.ok(!encrypted.includes('example.invalid')); assert.ok(!encrypted.includes('synthetic-'));
   starts = await app.evaluate(({ app }) => app.agyQA.starts);
-  assert.ok(starts.every(row => row.file.endsWith('agy.exe') && row.proxy.endsWith(':10838') && !row.hasAdc && !row.hasApiKey));
+  assert.ok(starts.every(row => row.file.endsWith('agy.exe') && row.proxy.endsWith(':10839') && !row.hasAdc && !row.hasApiKey));
   console.log('agy UI passed: detected native client, current login, official login-only flow with exact restoration, native credential switch, running-client protection, dedicated proxy, login/proxy cancellation, simple startup, encrypted state and themes. No personal credentials, real VPN or Google login was changed.');
 } finally { await app?.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }

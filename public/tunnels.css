@@ -1,0 +1,36 @@
+main h1, main h2, #tunnel-panel h2 { letter-spacing: 0; }
+#client-switcher { align-items: center; margin-bottom: 0; flex-wrap: wrap; padding-bottom: 8px; }
+#client-switcher #codex-setup { padding: 0; border: 0; background: transparent; margin-left: auto; flex-wrap: nowrap; gap: 3px; }
+#client-switcher .codex-setup-copy { flex: none; min-width: 0; }
+#client-switcher .codex-setup-copy strong, #client-switcher .codex-setup-icon { display: none; }
+#client-switcher #detect-codex { color: var(--accent); }
+body[data-interface="full"] #simple-workspace:not(:has(#codex-setup:not([hidden]))) { display: none; }
+body[data-interface="full"] #quick-links { margin: 1px 0 9px; }
+@media(max-width: 670px) {
+  #client-switcher > button { padding-inline: 7px; font-size: 12px; }
+  #client-switcher #codex-setup { font-size: 11px; }
+}
+body:not([data-interface="simple"]) main > header { padding-bottom: 16px; }
+.tunnel-heading, .tunnel-row, #tunnel-actions:not([hidden]) {
+  display: flex; align-items: center; gap: 8px;
+}
+.tunnel-launch svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
+#tunnel-panel { width: min(530px,calc(100% - 24px)); max-height: calc(100dvh - 30px); padding: 22px; overflow: auto; }
+.tunnel-heading { justify-content: space-between; margin-bottom: 16px; }
+#tunnel-title { margin: 0; font-size: 18px; }
+.tunnel-row { border-top: 1px solid var(--line); padding: 14px 0; gap: 5px; }
+.tunnel-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tunnel-row small { display: block; color: var(--muted); margin-top: 4px; font-size: 12px; }
+.tunnel-row .icon { width: 30px; color: var(--muted); }
+#tunnel-panel form:not([hidden]) { display: grid; gap: 14px; }
+#tunnel-panel label { display: grid; gap: 6px; min-width: 0; margin: 0; font-size: 13px; }
+#tunnel-panel :is(select,input:not([type=checkbox])) { width: 100%; min-width: 0; height: 38px; font-size: 14px; }
+.tunnel-pair { display: grid; grid-template-columns: minmax(0,2fr) minmax(95px,1fr); gap: 12px; }
+#tunnel-actions { justify-content: end; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 18px; }
+#tunnel-error { color: var(--red); font-size: 13px; }
+@media(max-width: 570px) {
+  #tunnel-panel { padding: 16px; }
+}
+#tunnel-title { margin-right: auto; }
+#tunnel-panel [hidden] { display: none; }
+.tunnel-row code { display: block; margin-top: 6px; font-size: 12px; color: var(--accent); }

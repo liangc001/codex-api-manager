@@ -74,6 +74,8 @@ try {
   assert.equal(await hash(path.join(home, 'data', 'portable.key')), before);
   await assert.rejects(vpn.call('import', { directory: portable }));
   await assert.rejects(vpn.call('connect', { mode: 'system' }));
+  for (const command of ['agy', 'agy-settings', 'disconnect-agy', 'enable-system'])
+    await assert.rejects(vpn.call(command), /未知 VPN 操作/);
   await assert.rejects(vpn.call('open-codex'));
   await assert.rejects(vpn.call('not-a-command'));
 
@@ -138,26 +140,14 @@ try {
     await page.locator('#vpn-load-regions').click();
     await page.waitForFunction(() => !document.querySelector('#vpn-controls').hidden || !document.querySelector('#vpn-error').hidden);
     assert.equal(await page.locator('#vpn-error').isVisible(), false, await page.locator('#vpn-error').textContent());
-    assert.equal(await page.locator('#vpn-controls #vpn-mode').count(), 1);
-    await page.locator('#vpn-mode label').filter({ hasText: '系统代理' }).click();
-    assert.equal(await page.locator('#vpn-mode input[value=system]').isChecked(), true);
-    assert.match(await page.locator('#vpn-mode label').filter({ hasText: '系统代理' }).getAttribute('title'), /浏览器/);
+    assert.equal(await page.locator('#vpn-mode, #vpn-agy, #vpn-app-retry').count(), 0);
     assert.equal((await page.evaluate(() => window.codexManager.request('vpn-overview'))).result.connected, false);
-    await page.locator('#vpn-mode input[value=system]').focus();
-    await page.keyboard.press('ArrowLeft');
-    assert.equal(await page.locator('#vpn-mode input[value=app]').isChecked(), true);
     await page.locator('#vpn-region').selectOption('US');
     await page.locator('#vpn-connect').click();
     await page.waitForFunction(() => document.querySelector('#vpn-status').textContent === '已连接');
     await page.waitForFunction(() => document.querySelector('#vpn-latency').textContent === '27 ms');
-    assert.equal(await page.locator('#vpn-mode input[value=app]').isChecked(), true);
     assert.equal(await page.locator('#vpn-mode-hint, #vpn-scope').count(), 0);
     assert.equal(await page.locator('#vpn-exit-ip').textContent(), '192.0.2.10');
-    assert.equal(await page.locator('#vpn-mode input[value=system]').isDisabled(), true);
-    assert.match(await page.locator('#vpn-mode').getAttribute('title'), /先断开/);
-    await page.locator('#vpn-mode label').filter({ hasText: '系统代理' }).locator('span').click({ force: true });
-    await page.locator('#vpn-notice').filter({ hasText: '请先断开' }).waitFor();
-    assert.equal(await page.locator('#vpn-mode input[value=app]').isChecked(), true);
     await desktop.evaluate(({ ipcMain, app }) => {
       const key = 'manager:request';
       const handler = ipcMain._invokeHandlers.get(key);
@@ -172,7 +162,6 @@ try {
     await page.locator('#vpn-retry-status').waitFor();
     assert.equal(await page.locator('#vpn-latency').textContent(), '—');
     assert.equal(await page.locator('#vpn-connect').isDisabled(), true);
-    assert.equal(await page.locator('#vpn-mode input[value=app]').isDisabled(), true);
     await desktop.evaluate(({ app }) => app.restoreVpnOverview());
     await page.locator('#vpn-retry-status').click();
     await page.waitForFunction(() => document.querySelector('#vpn-status').textContent === '已连接');

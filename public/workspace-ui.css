@@ -55,7 +55,7 @@ body[data-client="claude"] #auto-repair-overview { display: none; }
 .vpn-readings { border-bottom: 1px solid var(--line); }
 .vpn-readings > div, .vpn-sources > div { min-width: 0; padding-inline: 16px; border-inline-start: 1px solid var(--line); }
 .vpn-readings > div:first-child, .vpn-sources > div:first-child { padding-inline-start: 0; border: 0; }
-.vpn-readings dt, .vpn-sources dd, #vpn-agy-status, #vpn-ranking-status, .vpn-notice { color: var(--muted); font-size: var(--font-caption); }
+.vpn-readings dt, .vpn-sources dd, #vpn-ranking-status, .vpn-notice { color: var(--muted); font-size: var(--font-caption); }
 .vpn-readings dd, .vpn-sources dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .vpn-readings dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; color: var(--ink); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #vpn-exit-ip { min-width: 0; color: var(--muted); font-size: var(--font-caption); font-weight: 400; }
@@ -69,20 +69,11 @@ body[data-client="claude"] #auto-repair-overview { display: none; }
 #vpn-workspace .vpn-region-field label { flex: none; margin: 0; }
 .vpn-region-field select { min-width: 0; flex: 1 1 auto; margin: 0; height: 34px; padding-block: 0; }
 #vpn-load-regions { min-height: 34px; flex: 1; justify-content: space-between; }
-#vpn-details { margin-top: 16px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+#vpn-details { margin-top: 16px; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 28px; }
 .vpn-detail-group { min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .vpn-group-heading { justify-content: space-between; margin-bottom: 6px; }
 .vpn-sources { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 3px 10px; font-size: var(--font-caption); }
 .vpn-sources dt { overflow-wrap: anywhere; }
-.vpn-mode-field { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--font-caption); }
-#vpn-mode { display: inline-flex; gap: 2px; min-width: 0; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-#vpn-mode label { position: relative; display: block; flex: 1; margin: 0; cursor: pointer; }
-#vpn-mode input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; padding: 0; }
-#vpn-mode label > span { display: inline-flex; justify-content: center; align-items: center; min-height: 28px; padding: 3px 10px; border: 1px solid transparent; border-radius: 4px; white-space: nowrap; color: var(--muted); }
-#vpn-mode input:checked + span { background: var(--surface, #fff); border-color: var(--line); color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px #0000000a; }
-#vpn-mode input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
-#vpn-mode input:disabled + span { cursor: default; }
-#vpn-mode:not(:disabled) label:hover > span { background: color-mix(in srgb, var(--accent) 8%, var(--surface, #fff)); }
 .vpn-settings { margin-top: 8px; gap: 8px 13px; }
 .vpn-settings label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--font-caption); }
 #settings-panel-vpn .vpn-buttons { margin-top: 10px; }
@@ -100,12 +91,8 @@ body[data-client="claude"] #auto-repair-overview { display: none; }
 #vpn-feedback { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 #vpn-feedback #vpn-error { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .vpn-empty, .vpn-notice { margin-block: 8px 0; color: var(--muted); font-size: var(--font-caption); }
-@media (max-width: 660px) { #vpn-details { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 450px) {
   .vpn-region-field { flex-basis: 100%; }
-  .vpn-mode-field { flex-basis: 100%; }
-  #vpn-mode { flex: 1; }
-  #vpn-mode label > span { display: flex; }
   .vpn-readings { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .85fr); }
   .vpn-readings > div { padding-inline: 8px; }
   #vpn-exit-ip { flex-basis: 100%; }

@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 const codexRestarter = require('./restart-codex.cjs');
 const { WindowLayout, initialWindowOptions, startupMode } = require('./window-layout.cjs');
 const { createStartup, isStartup, shouldConnect } = require('./startup.cjs');
-const { VpnClient, createVpnNetwork, childProxyEnvironment } = require('./vpn-client.cjs');
+const { VpnClient, createVpnNetwork, childProxyEnvironment, openVpnCodex } = require('./vpn-client.cjs');
 const displayName = 'API 切换台';
 app.setName(displayName);
 
@@ -25,6 +25,7 @@ let controller;
 let storage;
 let transfer;
 let claudeTransfer;
+let dshTransfer;
 let claudeMonitor;
 let gemini, geminiCli;
 let agy, agyCli, agyQuota, agyQuitFailed = false;
@@ -33,6 +34,7 @@ let sessionRepair;
 let autoSessionRepair;
 let finishingQuit = false;
 let quitRequested = false;
+let connectionProbe;
 let restartingCodex = false;
 let restartTask;
 let updater;
@@ -42,6 +44,22 @@ const startupLaunch = isStartup(process.argv);
 let backgroundOnly = startupLaunch;
 let restartAfterShutdown = false;
 let vpnQuitFailed = false;
+async function launchVpnCodex(options) {
+  if (restartingCodex) throw new Error('Codex 正在启动，请稍候。');
+  restartingCodex = true;
+  try {
+    restartTask = openVpnCodex(vpn, options, codexRestarter, async () => {
+      showWindow();
+      const answer = await dialog.showMessageBox(window, {
+        type: 'question', title: '通过 VPN 打开 Codex', message: '重启 Codex 以使用 VPN？',
+        detail: '将关闭所有 Codex 窗口并中断当前请求，请先保存工作。',
+        buttons: ['取消', '重启并连接'], defaultId: 0, cancelId: 0
+      });
+      return answer.response === 1;
+    }, () => quitRequested);
+    return await restartTask;
+  } finally { restartingCodex = false; restartTask = null; }
+}
 async function restartForDirectConnection() {
   const proxy = await vpn?.proxyUrl() || null;
   const target = await codexRestarter.probe();
@@ -68,10 +86,11 @@ function trayAction(action, id, client) {
   showWindow();
   if (!quitRequested && window && !window.webContents.isDestroyed()) window.webContents.send('manager:tray-action', { action, id, client });
 }
-let codexTrayState, claudeTrayState, geminiTrayState, agyTrayState, vpnTrayState, vpnTraySignature;
+let codexTrayState, claudeTrayState, dshTrayState, geminiTrayState, agyTrayState, vpnTrayState, vpnTraySignature;
 function renderTray(state, client = 'codex') {
   if (!tray || tray.isDestroyed()) return;
   if (client === 'claude') claudeTrayState = state; else if (client === 'codex') codexTrayState = state;
+  else if (client === 'dsh') dshTrayState = state;
   else if (client === 'gemini') geminiTrayState = state;
   else if (client === 'agy') agyTrayState = state;
   const current = codexTrayState?.profiles.find(p => p.active);
@@ -88,12 +107,13 @@ function renderTray(state, client = 'codex') {
   const netState = vpnTrayState;
   const currentRegion = netState?.requestedRegion || netState?.preferredRegion || 'auto';
   const runVpn = (op, region = currentRegion) => {
-    if (!quitRequested) vpn.call(op, { region, mode: netState?.proxyPort ? netState.mode : netState?.preferredMode || 'system' }).catch(() => trayAction('vpn'));
+    if (!quitRequested) vpn.call(op, { region }).catch(() => trayAction('vpn'));
   };
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开主窗口', click: showWindow },
     { label: '切换 Codex API', submenu: group(codexTrayState?.profiles, 'codex') },
     { label: '切换 Claude API', submenu: group(claudeTrayState?.profiles, 'claude') },
+    { label: '切换 DSH API', submenu: group(dshTrayState?.profiles, 'dsh') },
     { label: '切换 agy 账号', submenu: agyTrayState?.accounts.length ? agyTrayState.accounts.map(account => ({
       label: account.name.replace(/&/g, '&&'), type: 'checkbox', checked: account.active,
       click: () => trayAction('agy-switch', account.id, 'agy'),
@@ -111,8 +131,7 @@ function renderTray(state, client = 'codex') {
         click: () => runVpn('connect', region.code),
       })) },
       { label: '刷新延迟', enabled: !!netState?.proxyPort && !netState.busy, click: () => runVpn('latency') },
-      { label: '打开 Codex', enabled: !!netState?.imported && !netState.busy, click: () => runVpn('open-codex') },
-      { label: '停止 agy 代理', enabled: !!netState?.agyActive, click: () => runVpn('disconnect-agy') },
+      { label: '打开 Codex', enabled: !!netState?.imported && !netState.busy, click: () => trayAction('vpn-open-codex') },
     ] },
     { label: '收起到托盘', click: hideWindow },
     { type: 'separator' }, { label: '退出', click: () => app.quit() },
@@ -144,6 +163,12 @@ else {
     const bootstrapPath = app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'bootstrap.enc')
       : process.env.API_SWITCHBOARD_TEST_BUNDLE || (useLocalBundle ? localBundle : undefined);
     const bundledVpn = require('./vpn-bundle.cjs');
+    const { brokerRuntime, brokerError, brokerLaunch } = require('./broker-runtime.cjs');
+    const resolveExecutable = app.isPackaged ? brokerRuntime(brokerPath, path.join(dataRoot, 'cache', 'vpn-broker'),
+      require('./broker-hash.json')) : undefined;
+    const resolveService = app.isPackaged ? brokerLaunch(path.join(process.resourcesPath, 'vpn', 'managed'),
+      path.join(dataRoot, 'cache', 'vpn-broker'), require('./managed-hashes.json'), resolveExecutable) : undefined;
+    if (resolveService) resolveService().catch(() => {});
     let bootstrapInfo, needsBootstrap = false, bootstrapWarning = '';
     if (bootstrapPath && fsSync.existsSync(bootstrapPath)) {
       bootstrapInfo = await bundledVpn.bundleInfo(bootstrapPath);
@@ -151,7 +176,15 @@ else {
       catch { bootstrapWarning = '现有 VPN 配置不完整，已保留，请恢复备份。'; }
     }
     const installBundledVpn = key => bundledVpn.installBundle({ bundle: bootstrapPath, home: vpnHome, key,
-      validate: folder => promisify(execFile)(brokerPath, ['--validate-data', folder], { windowsHide: true, timeout: 30000, maxBuffer: 4096 }) });
+      validate: async folder => {
+        try {
+          const exe = resolveExecutable ? await resolveExecutable() : brokerPath;
+          await promisify(execFile)(exe, ['--validate-data', folder], { windowsHide: true, timeout: 30000, maxBuffer: 4096 });
+        } catch (e) {
+          if (typeof e.code === 'string') throw Object.assign(new Error(brokerError(e)), { brokerFailure: true });
+          throw e;
+        }
+      } });
     if (requiresAccess) {
       const { createLoginMemory } = require('./access-memory.cjs');
       accessMemory = createLoginMemory({ file: path.join(dataRoot, 'cache', 'startup-access.bin'),
@@ -213,12 +246,12 @@ else {
       return { imported: fsSync.existsSync(path.join(vpnData, 'portable.key')), dormant: true, stopped,
         error: bootstrapWarning || (!fsSync.existsSync(path.join(vpnData, 'portable.key'))
           ? bootstrapInfo ? 'VPN 尚未就绪，请点击重试。' : '此版本缺少内置 VPN 资源，请使用官方完整版本。' : ''),
-        preferredRegion: prefs.LastRegion, preferredMode: prefs.LastMode || 'system',
+        preferredRegion: prefs.LastRegion, preferredMode: 'system',
         autoConnect: prefs.AutoConnect === true, autoRecover: prefs.AutoRecover !== false };
     }
     const vpnResult = result => {
       const signature = JSON.stringify([result.imported, result.proxyPort, result.busy, result.country, result.latencyMs, result.operation,
-        result.agyActive, result.regions, result.requestedRegion, result.preferredRegion, result.mode, result.preferredMode]);
+        result.regions, result.requestedRegion, result.preferredRegion, result.mode, result.preferredMode]);
       if (signature !== vpnTraySignature) {
         vpnTraySignature = signature;
         vpnTrayState = result;
@@ -227,7 +260,7 @@ else {
       const login = startup.state();
       return { result: { ...result, startWithWindows: login.enabled, canSetStartup: login.supported } };
     };
-    vpn = new VpnClient({ home: vpnHome, executable: app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'Switchboard.Vpn.exe')
+    vpn = new VpnClient({ home: vpnHome, resolveExecutable: resolveService, executable: app.isPackaged ? path.join(process.resourcesPath, 'vpn', 'Switchboard.Vpn.exe')
       : path.join(__dirname, '..', 'vpn', 'artifacts', vpnFixture ? 'fixture' : 'broker', 'Switchboard.Vpn.exe'),
       fixtureArgs: vpnFixture ? [vpnHome, path.join(dataRoot, 'vpn-fixture-runtime'), process.env.API_SWITCHBOARD_VPN_TEST_BASE, process.env.API_SWITCHBOARD_VPN_TEST_RELAY] : undefined });
     const network = createVpnNetwork(vpn, session);
@@ -244,6 +277,16 @@ else {
     const claude = new ClaudeManager({ dataDir: manager.dataDir, codec: manager.codec });
     await claude.init();
     claude.storage = storage;
+    const { DshManager, dshProfile } = await import('../dsh.mjs');
+    const { dshRuntimeRoots } = require('./dsh-install.cjs');
+    const dsh = new DshManager({ dataDir: manager.dataDir, codec: manager.codec, bundleRoots: dshRuntimeRoots });
+    await dsh.init();
+    app.once('will-quit', () => dsh.forward?.close());
+    dsh.storage = storage;
+    const { healthReport, repairHealth } = await import('../health.mjs');
+    // DSH 无 Codex 式请求监控；提供只读 stub 供 metrics/诊断使用，避免误用 Codex 监控。
+    const dshMonitor = { enabled: false, recoveryWarning: '', active: new Map(),
+      summary: () => ({ enabled: false, active: 0, peak: 0, startedAt: null, rpm: 0, provider: {}, recent: [], recoveryWarning: '' }) };
     const { GeminiAccounts, googleIdentity } = await import('../gemini.mjs');
     const { GeminiCli } = require('./gemini-cli.cjs');
     gemini = new GeminiAccounts({ dataDir: manager.dataDir, codec: manager.codec, running: () => geminiCli.running(),
@@ -278,10 +321,29 @@ else {
         settings: storage.state(), dataDir: manager.dataDir, cacheDir: app.getPath('userData'), secretProtection: 'portable' };
     };
     claudeMonitor = new ClaudeMonitor(claude, { requester: createMonitorRequester({ fetch: forPartition('claude-monitor-network') }) });
+    const health = { agy, managers: { codex: manager, claude, dsh }, monitors: { codex: controller.monitor, claude: claudeMonitor },
+      installation: () => codexInstaller.check(true), vpnStatus: () => vpn.child ? vpn.call('status') : vpnOverview(vpnStopped) };
+    let wakeTimer;
+    const wake = () => {
+      clearTimeout(wakeTimer);
+      wakeTimer = setTimeout(async () => {
+        if (quitRequested) return;
+        dsh.forward?.resetIdle?.();
+        if (!vpn.child) return;
+        try {
+          const live = await vpn.call('status');
+          if (!quitRequested && live.proxyPort && !live.busy && live.phase === 'connected')
+            vpnResult(await vpn.call('latency'));
+        } catch { /* The broker owns retries and the user's disconnect choice. */ }
+      }, 2500);
+    };
+    require('electron').powerMonitor.on('resume', wake);
     await claudeMonitor.recover().catch(() => { claudeMonitor.recoveryWarning = 'Claude 监控配置未自动恢复，请检查 Claude 用户设置并重新打开工具。'; });
-    transfer = new TransferService(manager, controller.monitor, { protectedHomes: [claude.home, gemini.home, agy.home] });
+    transfer = new TransferService(manager, controller.monitor, { protectedHomes: [claude.home, dsh.home, gemini.home, agy.home] });
     claudeTransfer = new TransferService(claude, claudeMonitor, { format: 'claude-code-api-manager', validate: claudeProfile,
-      serialize: ({ name, url, model, auth, adapter }) => ({ name, url, model, auth, adapter: adapter ?? 'auto' }), protectedHomes: [manager.home, gemini.home, agy.home] });
+      serialize: ({ name, url, model, auth, adapter }) => ({ name, url, model, auth, adapter: adapter ?? 'auto' }), protectedHomes: [manager.home, dsh.home, gemini.home, agy.home] });
+    dshTransfer = new TransferService(dsh, null, { format: 'dsh-api-manager', validate: dshProfile,
+      serialize: ({ name, url, model, reasoningEffort, contextWindow, maxTokens, inputModalities }) => ({ name, url, model, reasoningEffort, contextWindow, maxTokens, inputModalities }), protectedHomes: [manager.home, claude.home, gemini.home, agy.home] });
     const { SessionRepair } = await import('../session-repair.mjs');
     sessionRepair = new SessionRepair(manager);
     const { AutoSessionRepair } = await import('../auto-session-repair.mjs');
@@ -330,15 +392,48 @@ else {
       try {
         if (typeof route !== 'string' || JSON.stringify(data ?? {}).length > 32000) throw new Error('请求格式不正确。');
         const input = data || {};
-        if (input.client !== undefined && !['codex', 'claude', 'gemini', 'agy'].includes(input.client)) throw new Error('客户端类型无效。');
+        if (input.client !== undefined && !['codex', 'claude', 'dsh', 'gemini', 'agy'].includes(input.client)) throw new Error('客户端类型无效。');
         const isClaude = input.client === 'claude';
-        const targetManager = isClaude ? claude : manager, targetMonitor = isClaude ? claudeMonitor : controller.monitor;
+        const isDsh = input.client === 'dsh';
+        const targetManager = isClaude ? claude : isDsh ? dsh : manager, targetMonitor = isClaude ? claudeMonitor : isDsh ? dshMonitor : controller.monitor;
+        if (isDsh && ['monitor', 'restart-codex', 'set-global-provider', 'apply-session-repair', 'undo-session-repair', 'auto-session-repair-settings'].includes(route)) throw new Error('此操作仅适用于 Codex。');
+        if (route === 'switch-official' && input.client !== 'codex') throw new Error('官方账号入口仅适用于 Codex。');
+        if (route === 'cancel-models' && isDsh) { dsh.cancelModels(); return { ok: true }; }
         if (route === 'login-status') return { enabled: requiresAccess, remembered: !!await accessMemory?.trusted() };
         if (route === 'forget-login') {
           await accessMemory?.forget();
           return { ok: true };
         }
         if (route === 'metrics') return targetMonitor.summary();
+        if (route === 'local-skills' || route === 'open-skill' || route === 'copy-skill') {
+          const homes = { codex: manager.home, claude: claude.home, dsh: dsh.home };
+          const { scanSkills, openSkill, copySkill } = require('./skills.cjs');
+          if (route === 'local-skills') return await scanSkills(homes);
+          if (route === 'copy-skill') {
+            const answer = await dialog.showMessageBox(window, { type: 'question', buttons: ['取消', '复制'],
+              defaultId: 0, cancelId: 0, message: '将 ' + input.name + ' 从 ' + input.client + ' 复制到 ' + input.target + '？',
+              detail: '将复制整个技能目录，包括脚本和本地配置。请确认来源可信。' });
+            if (answer.response !== 1) return { canceled: true };
+            await copySkill(homes, input);
+            return { ok: true };
+          }
+          await openSkill(homes, input, shell);
+          return { ok: true };
+        }
+        if (route === 'local-history') return { result: await require('./history.cjs').history(input.client, app.isPackaged) };
+        if (route === 'export-usage') {
+          const csv = require('./history.cjs').usageCsv(input.rows);
+          const chosen = await dialog.showSaveDialog(window, { title: '导出本机统计', defaultPath: 'usage.csv',
+            filters: [{ name: 'CSV', extensions: ['csv'] }] });
+          if (chosen.canceled) return { canceled: true };
+          await fs.writeFile(chosen.filePath, csv, 'utf8');
+          return { ok: true };
+        }
+        if (route === 'model-catalog') return { result: require('../assets/model-reference.json') };
+        if (route === 'model-reference') {
+          const catalog = require('../assets/model-reference.json');
+          return { result: typeof input.model === 'string' && Object.hasOwn(catalog, input.model) ? catalog[input.model] : null };
+        }
         if (route === 'update-status') return updater.state();
         if (route === 'update-completion-notice') {
           if (noticeShown || !app.isPackaged || !window.isVisible() || updateNotice?.version !== app.getVersion()) return {};
@@ -356,6 +451,38 @@ else {
         }
         if (route === 'cancel-update') return await updater.cancelDownload();
         if (quitRequested) throw new Error('程序正在等待请求完成并退出。');
+        if (route === 'health-check') return { rows: await healthReport(health) };
+        if (route === 'network-online') { wake(); return { ok: true }; }
+        if (route === 'cancel-test') { connectionProbe?.abort(); return { ok: true }; }
+        if (route === 'history-list' || route === 'history-restore') {
+          if (!['codex','claude','dsh'].includes(input.client)) throw new Error('请选择客户端。');
+          const tx = targetManager.officialTransaction || targetManager.transaction;
+          if (route === 'history-list') return { rows: tx.history().map(({ id, time, kind }) => ({ id, time, kind })) };
+          const point = tx.history().find(h => h.id === input.id);
+          if (!point) throw new Error('恢复点已失效。');
+          const answer = await dialog.showMessageBox(window, { type: 'question', title: '恢复配置',
+            message: '恢复 ' + input.client + ' 在 ' + new Date(point.time).toLocaleString() + ' 操作前的配置和登录信息？',
+            detail: '请先关闭对应客户端。当前配置将保留为新恢复点。', buttons: ['取消','恢复'], defaultId: 0, cancelId: 0 });
+          if (answer.response !== 1) return { canceled: true };
+          await targetManager.exclusive(async () => {
+            if (quitRequested || targetMonitor.enabled || targetMonitor.active.size || targetMonitor.recoveryWarning || targetManager.legacyRecovery)
+              throw new Error('请先关闭监控、等待请求结束并解决配置冲突。');
+            await tx.restorePoint(point.id);
+          });
+          return { ok: true };
+        }
+        if (route === 'tunnel-list') return { rows: await dsh.exclusive(() => dsh.tunnels()) };
+        if (route === 'tunnel-save') {
+          await dsh.exclusive(() => dsh.saveTunnel(input));
+          return { ok: true };
+        }
+        if (route === 'open-dsh') {
+          const [root] = await dshRuntimeRoots();
+          if (!root || await shell.openPath(path.resolve(root, '../../../..', 'DeepSeek Harness.exe')))
+            throw new Error('请手动打开 DeepSeek Harness。');
+          return { ok: true };
+        }
+        if (route === 'health-repair') return { done: await repairHealth(health, input.fixes) };
         if (route === 'check-update') return await updater.check();
         if (updater.status.phase === 'installing') throw new Error('软件正在安装更新，请稍候。');
         if ((route === 'state' && input.client === 'agy') || route === 'agy-state') return agy.exclusive(agyState);
@@ -460,14 +587,17 @@ else {
           clipboard.writeText(JSON.stringify(await vpn.call('diagnostics'), null, 2));
           return { ok: true };
         }
-        if (route === 'vpn-agy-settings') {
-          clipboard.writeText((await vpn.call('agy-settings')).text);
-          return { ok: true };
+        const vpnCommands = new Set(['status', 'regions', 'connect', 'disconnect', 'cancel-connect', 'benchmark', 'cancel-benchmark', 'latency',
+          'open-codex', 'shutdown', 'set-preference', 'check-sources', 'update-researchlab']);
+        if (route === 'vpn-open-codex') {
+          if (vpnFixture) throw new Error('测试模式不启动外部应用。');
+          const outcome = await launchVpnCodex({ region: input.region });
+          if (outcome.canceled) return outcome;
+          vpnStopped = false;
+          return { ...vpnResult(await vpn.call('status')), ...outcome };
         }
-        const vpnCommands = new Set(['status', 'regions', 'connect', 'disconnect', 'cancel-connect', 'benchmark', 'cancel-benchmark', 'latency', 'agy',
-          'disconnect-agy', 'open-codex', 'shutdown', 'set-preference', 'check-sources', 'update-researchlab']);
         if (route.startsWith('vpn-') && vpnCommands.has(route.slice(4))) {
-          const result = await vpn.call(route.slice(4), { region: input.region, mode: input.mode, key: input.key, value: input.value });
+          const result = await vpn.call(route.slice(4), { region: input.region, key: input.key, value: input.value });
           vpnStopped = route === 'vpn-shutdown';
           return vpnResult(vpnStopped ? vpnOverview(true) : result);
         }
@@ -484,14 +614,14 @@ else {
           } catch { return { running: null, startedAt: null }; }
         }
         if (route === 'state') return await targetManager.exclusive(async () => {
-          const current = isClaude ? await claude.state() : await controller.state();
+          const current = isClaude ? await claude.state() : isDsh ? await dsh.state() : await controller.state();
           if (isClaude && claudeMonitor.enabled) {
             for (const p of current.profiles) p.active = p.id === claudeMonitor.profile.id;
             current.current = { url: claudeMonitor.profile.url, model: claudeMonitor.profile.model };
             current.canRestore = false;
           }
-          renderTray(current, isClaude ? 'claude' : 'codex');
-          return { ...current, monitor: targetMonitor.summary(), settings: storage.state(), cacheDir: app.getPath('userData'), secretProtection: 'portable' };
+          renderTray(current, isClaude ? 'claude' : isDsh ? 'dsh' : 'codex');
+          return { ...current, monitor: isDsh ? null : targetMonitor.summary(), settings: storage.state(), cacheDir: app.getPath('userData'), secretProtection: 'portable' };
         });
         if (isClaude && route === 'monitor') {
           return { ok: true, result: await claude.exclusive(async () => {
@@ -577,7 +707,7 @@ else {
           await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', () => reject(new Error('无法打开 Claude Code CLI。'))); });
           child.unref(); return { ok: true };
         }
-        if (route === 'list-models') return { ok: true, result: await targetManager.listModels(input, forPartition(isClaude ? 'claude-model-network' : 'codex-model-network')) };
+        if (route === 'list-models') return { ok: true, result: await targetManager.listModels(input, forPartition(isClaude ? 'claude-model-network' : isDsh ? 'dsh-model-network' : 'codex-model-network')) };
         if (route === 'test-connection') {
           const profile = targetManager.store.profiles.find(p => p.id === input.id);
           if (!profile?.encryptedKey) throw new Error('请先填写此 API 的 Key。');
@@ -587,21 +717,24 @@ else {
             detail: `模型：${profile.model} · 会产生少量用量`,
             buttons: ['取消', '测试'], defaultId: 0, cancelId: 0 });
           if (confirmation.response !== 1) return { canceled: true };
-          return { ok: true, result: await targetManager.exclusive(async () => {
+          if (connectionProbe || quitRequested) throw new Error('请先结束当前检测。');
+          const probe = connectionProbe = new AbortController();
+          try {
             const current = targetManager.store.profiles.find(p => p.id === input.id);
             if (current !== profile) throw new Error('此 API 已被修改，请重新测试。');
-            const result = await targetManager.testConnection(input.id, network(isClaude ? 'claude-test' : 'codex-test'));
+            const result = await targetManager.testConnection(input.id, network(isClaude ? 'claude-test' : isDsh ? 'dsh-test' : 'codex-test'), probe.signal);
+            if (probe.signal.aborted || !targetManager.store.profiles.includes(profile)) return { canceled: true };
             await storage.record('operation', { operation: route, outcome: result.status, profileId: input.id,
               status: result.httpStatus, durationMs: result.durationMs, errorKind: result.kind });
-            return result;
-          }) };
+            return { ok: true, result };
+          } finally { connectionProbe = null; }
         }
         if (route === 'export-diagnostics') {
           const chosen = await dialog.showSaveDialog(window, { title: '导出诊断信息（不含 Key 和对话）',
-            defaultPath: path.join(executableDir, isClaude ? 'claude-api-diagnostics.json' : 'codex-api-diagnostics.json'), filters: [{ name: '诊断信息', extensions: ['json'] }] });
+            defaultPath: path.join(executableDir, isClaude ? 'claude-api-diagnostics.json' : isDsh ? 'dsh-api-diagnostics.json' : 'codex-api-diagnostics.json'), filters: [{ name: '诊断信息', extensions: ['json'] }] });
           if (chosen.canceled) return { canceled: true };
           const { exportDiagnostics } = await import('../support.mjs');
-          await targetManager.exclusive(() => exportDiagnostics(chosen.filePath, targetManager, storage, targetMonitor, app.getVersion(), [isClaude ? manager.home : claude.home, gemini.home, agy.home]));
+          await targetManager.exclusive(() => exportDiagnostics(chosen.filePath, targetManager, storage, targetMonitor, app.getVersion(), [manager.home, claude.home, dsh.home, gemini.home, agy.home]));
           await storage.record('operation', { operation: route, outcome: 'ok' });
           return { ok: true };
         }
@@ -628,8 +761,8 @@ else {
             throw error;
           } finally { restartingCodex = false; restartTask = null; }
         }
-        const selectedTransfer = input.client === 'claude' ? claudeTransfer : transfer;
-        const selectedManager = input.client === 'claude' ? claude : manager;
+        const selectedTransfer = input.client === 'claude' ? claudeTransfer : input.client === 'dsh' ? dshTransfer : transfer;
+        const selectedManager = input.client === 'claude' ? claude : input.client === 'dsh' ? dsh : manager;
         if (route === 'discard-import') { selectedTransfer.discard(); return { ok: true }; }
         if (route === 'preview-import') {
           selectedTransfer.discard();
@@ -643,7 +776,7 @@ else {
           return { ok: true, result };
         }
         if (route === 'export-profiles') {
-          const chosen = await dialog.showSaveDialog(window, { title: '导出配置', defaultPath: path.join(executableDir, input.client === 'claude' ? 'claude-api-profiles.json' : 'codex-api-profiles.json'), filters: [{ name: 'API 配置', extensions: ['json'] }] });
+          const chosen = await dialog.showSaveDialog(window, { title: '导出配置', defaultPath: path.join(executableDir, input.client === 'claude' ? 'claude-api-profiles.json' : input.client === 'dsh' ? 'dsh-api-profiles.json' : 'codex-api-profiles.json'), filters: [{ name: 'API 配置', extensions: ['json'] }] });
           if (chosen.canceled) return { canceled: true };
           const result = await selectedManager.exclusive(() => selectedTransfer.exportTo(chosen.filePath, input.ids));
           await storage.record('operation', { operation: 'export', outcome: 'ok' });
@@ -695,11 +828,22 @@ else {
           restore: () => { if (claudeMonitor.enabled) throw new Error('请先关闭 Claude 请求监控。'); return claude.restore(); },
           import: async () => { if (claudeMonitor.enabled || !await claude.importCurrent()) throw new Error('请先关闭 Claude 请求监控，并配置自定义网关与 Key。'); },
           refresh: () => claude.refresh(input.id, network('claude-usage')),
+        } : isDsh ? {
+          'read-key': async () => ({ key: await dsh.readKey(input.id) }),
+          save: () => dsh.save(input),
+          delete: () => dsh.remove(input.id),
+          'undo-delete': () => dsh.undoRemove(input.token), favorite: () => dsh.setFavorite(input.id, input.favorite),
+          switch: () => dsh.switchTo(input.id),
+          restore: () => dsh.restore(),
+          'retry-dsh-recovery': () => dsh.retryRecovery(),
+          import: async () => { if (!await dsh.importCurrent()) throw new Error('当前 DSH 没有可导入的配置。'); },
+          refresh: () => dsh.refresh(input.id, network('dsh-usage')),
         } : {
           'read-key': async () => ({ key: await manager.readKey(input.id) }),
           save: () => controller.save(input), delete: () => controller.remove(input.id),
           'undo-delete': () => manager.undoRemove(input.token), favorite: () => manager.setFavorite(input.id, input.favorite),
           switch: () => controller.switchTo(input.id), restore: () => controller.restore(),
+          'switch-official': async () => { const result = await controller.switchOfficial(); autoSessionRepair.reset(); return result; },
           monitor: () => controller.setMonitoring(input.enabled === true),
           import: async () => { if (!await controller.importCurrent()) throw new Error('当前 Codex 没有可导入的 API 地址和 Key。'); },
           refresh: () => manager.refresh(input.id, network('codex-usage')),
@@ -726,6 +870,7 @@ else {
     ensureTray();
     renderTray(await controller.state());
     await claude.state().then(s => renderTray(s, 'claude')).catch(() => {});
+    await dsh.state().then(s => renderTray(s, 'dsh')).catch(() => {});
     renderTray(await gemini.state(), 'gemini');
     renderTray({ accounts: agy.store.accounts.map(({ id, name }) => ({ id, name, active: false })) }, 'agy');
     setInterval(async () => {
@@ -783,6 +928,7 @@ app.on('before-quit', event => {
   event.preventDefault();
   if (quitRequested) return;
   quitRequested = true;
+  connectionProbe?.abort();
   agyCli?.abort();
   agyQuota?.cancel();
   const canceledUsage = usageSchedule?.stop();
@@ -793,7 +939,7 @@ app.on('before-quit', event => {
     await restartTask?.catch(() => {});
     const wasMonitoring = controller?.monitor.enabled;
     const wasClaudeMonitoring = claudeMonitor?.enabled;
-    transfer?.discard(); claudeTransfer?.discard();
+    transfer?.discard(); claudeTransfer?.discard(); dshTransfer?.discard();
     // An update must not wait forever for a Codex streaming response. Give it a
     // brief grace period, then cancel only monitor-owned HTTP requests.
     const monitorShutdownOptions = updateRequested ? { forceAfterMs: 5000 } : undefined;

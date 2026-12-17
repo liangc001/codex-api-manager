@@ -7,15 +7,19 @@
   <title>API 切换台</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./insights.css">
   <link rel="stylesheet" href="./visual-polish.css">
   <link rel="stylesheet" href="./workspace-ui.css">
   <link rel="stylesheet" href="./rainbow-theme.css">
   <link rel="stylesheet" href="./links-ui.css">
   <link rel="stylesheet" href="./simple-ui.css">
+  <link rel="stylesheet" href="./health.css">
   <link rel="stylesheet" href="./agy-ui.css">
   <script src="./theme.js"></script>
   <script src="./lucide.js" defer></script>
   <script src="./app.js" defer></script>
+  <link rel="stylesheet" href="./tunnels.css">
+  <link rel="stylesheet" href="./finish.css">
 </head>
 <body>
   <aside id="update-complete-toast" hidden>
@@ -39,6 +43,8 @@
     <header>
       <div class="brand"><span class="brand-icon"><i data-lucide="square-terminal"></i></span><h1>API 切换台</h1></div>
       <div class="toolbar">
+        <button id="skills-open" type="button" class="icon" title="本机技能" aria-label="本机技能" hidden><i data-lucide="blocks"></i></button>
+        <button id="health-open" type="button" title="健康检查" aria-label="健康检查" hidden><i data-lucide="heart-pulse"></i><span>健康检查</span></button>
         <button id="interface-toggle" type="button" title="切换到简洁版"><i data-lucide="panels-top-left"></i><span>简洁版</span></button>
         <button id="hide-to-tray" class="icon" title="收起到托盘" aria-label="收起到托盘" hidden><i data-lucide="panel-bottom-close"></i></button>
         <button id="help" class="icon" title="新手引导" aria-label="新手引导" aria-expanded="false" aria-controls="quick-guide"><i data-lucide="circle-help"></i></button>
@@ -50,13 +56,14 @@
     <nav id="client-switcher" class="client-switcher" aria-label="API 客户端" hidden>
       <button id="client-codex" type="button" aria-pressed="true"><i data-lucide="square-terminal"></i>Codex</button>
       <button id="client-claude" type="button" aria-pressed="false"><i data-lucide="terminal"></i>Claude Code</button>
+      <button id="client-dsh" type="button" aria-pressed="false"><i data-lucide="brain-circuit"></i>DSH</button>
       <button id="client-agy" type="button" aria-pressed="false"><i data-lucide="sparkles"></i>Antigravity</button>
     </nav>
     <section id="simple-workspace" class="simple-workspace" aria-label="快速切换">
       <div class="simple-main" hidden>
-        <div class="simple-heading"><select id="simple-client" aria-label="选择客户端"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="agy">Antigravity · agy</option></select><button id="simple-add" type="button" class="plain" aria-label="添加 API"><i data-lucide="plus"></i><span>添加 API</span></button></div>
+        <div class="simple-heading"><select id="simple-client" aria-label="选择客户端"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="dsh">DSH</option><option value="agy">Antigravity · agy</option></select><button id="simple-add" type="button" class="plain" aria-label="添加 API"><i data-lucide="plus"></i><span>添加 API</span></button></div>
         <label for="simple-api">使用哪个 API</label>
-        <div class="simple-select-row"><select id="simple-api" aria-label="选择 API"></select><button id="simple-start" type="button" class="primary"><span>启动</span></button></div>
+        <div class="simple-select-row"><select id="simple-api" aria-label="选择 API"></select><button id="simple-start" type="button" class="primary"><i data-lucide="play"></i><span>启动</span></button></div>
         <span id="simple-connection" class="simple-connection" hidden>未配置</span>
         <p id="simple-api-meta" class="simple-api-meta"></p>
         <div id="simple-agy-quota" class="simple-agy-quota" hidden><span id="simple-agy-quota-text"></span><button id="simple-agy-refresh" type="button" class="plain">刷新额度</button><button id="simple-agy-quota-cancel" type="button" class="plain" hidden>取消</button></div>
@@ -89,12 +96,6 @@
         <div class="vpn-buttons vpn-primary">
           <div class="vpn-region-field"><label for="vpn-region">出口地区</label><select id="vpn-region"><option value="auto">自动选择</option></select>
             <button id="vpn-load-regions" type="button" aria-label="加载出口地区" hidden><span>自动选择</span><i data-lucide="chevron-down"></i></button></div>
-          <div class="vpn-mode-field">
-            <fieldset id="vpn-mode" aria-label="代理范围">
-              <label title="切换台及从这里启动的 Codex、Claude Code 使用代理"><input type="radio" name="vpn-proxy-mode" value="app"><span>客户端代理</span></label>
-              <label title="浏览器等支持 Windows 系统代理的应用也使用代理"><input type="radio" name="vpn-proxy-mode" value="system" checked><span>系统代理</span></label>
-            </fieldset>
-          </div>
           <button id="vpn-connect" type="button" class="primary"><i data-lucide="plug"></i><span>连接</span></button>
           <button id="vpn-disconnect" type="button" title="断开连接" aria-label="断开连接" hidden><i data-lucide="unplug"></i><span>断开</span></button>
           <button id="vpn-cancel-connect" type="button" hidden>取消连接</button>
@@ -110,16 +111,13 @@
         <section class="vpn-detail-group" aria-labelledby="vpn-line-title">
           <div class="vpn-group-heading"><h3 id="vpn-line-title"><i data-lucide="activity"></i>线路检测</h3><button id="vpn-check-sources" type="button">检测线路</button></div>
           <dl id="vpn-sources" class="vpn-sources"></dl>
+          <div class="vpn-group-heading"><h3>校内 SSH</h3><span id="vpn-campus-status"></span></div>
+          <div class="vpn-group-heading"><h3>系统代理</h3><span id="vpn-system-status"></span></div>
           <details id="vpn-rankings"><summary>地区延迟排行 <small id="vpn-ranking-status"></small></summary>
             <div class="vpn-buttons"><button id="vpn-benchmark" type="button"><i data-lucide="timer"></i>测速全部</button><button id="vpn-cancel-benchmark" type="button" hidden>停止</button></div>
             <ol id="vpn-ranking-list" class="vpn-ranking-list"></ol>
             <p id="vpn-ranking-empty" class="vpn-empty">暂无测速结果</p>
           </details>
-        </section>
-        <section class="vpn-detail-group" aria-labelledby="vpn-agy-title">
-          <div class="vpn-group-heading"><h3 id="vpn-agy-title"><i data-lucide="globe"></i>agy 美国代理</h3><span id="vpn-agy-status" role="status"></span></div>
-          <div class="vpn-buttons"><button id="vpn-agy" type="button"><i data-lucide="globe"></i><span>启动代理</span></button>
-            <button id="vpn-agy-settings" type="button"><i data-lucide="copy"></i>复制代理命令</button></div>
         </section>
       </div>
     </section>
@@ -133,7 +131,7 @@
     </section>
     <section id="agy-workspace" aria-label="agy Google 账号" hidden>
       <div class="agy-current">
-        <div class="agy-current-copy"><span class="eyebrow">当前 Google 账号</span><strong id="agy-current-email">尚未登录</strong><span id="agy-current-note">自动连接专用代理后启动 agy</span></div>
+        <div class="agy-current-copy"><span class="eyebrow">当前 Google 账号</span><strong id="agy-current-email">尚未登录</strong><span id="agy-current-note"></span></div>
         <div class="agy-current-actions"><button id="agy-save-current" type="button"><i data-lucide="download"></i>保存当前登录</button><button id="agy-open" type="button" class="primary"><i data-lucide="terminal"></i><span>启动 agy</span></button></div>
       </div>
       <div id="agy-login-status" class="agy-login-status" role="status" hidden><i data-lucide="log-in"></i><span id="agy-login-message"></span><button id="agy-cancel-login" type="button" class="plain">取消</button></div>
@@ -158,14 +156,17 @@
       <div id="agy-install" class="agy-install" hidden><span>未检测到 agy</span><button id="agy-install-guide" type="button" class="plain">官方安装说明<i data-lucide="arrow-up-right"></i></button></div>
     </section>
     <section class="current" aria-label="当前配置">
-      <div class="current-identity"><div class="current-heading"><span class="eyebrow">当前 API</span><span id="connection-status" class="connection-status" role="status"></span></div><div id="current-name" class="current-name">读取中…</div><div id="current-url" class="mono"></div></div>
-      <div id="current-model-summary" class="current-model-summary" hidden><span>模型</span><code id="current-model" class="mono"></code></div>
+      <div class="current-identity">
+        <div class="current-heading"><span class="eyebrow">当前 API</span><span id="connection-status" class="connection-status" role="status"></span>
+          <button id="monitor-open" class="icon" type="button" title="请求监控" aria-label="请求监控" aria-expanded="false" aria-controls="monitor-panel" hidden><i data-lucide="activity"></i></button>
+        </div>
+        <div id="current-name" class="current-name">读取中…</div><div id="current-url" class="mono"></div>
+      </div>
+      <div id="current-model-summary" class="current-model-summary" hidden><span><i data-lucide="cpu"></i>模型</span><code id="current-model" class="mono"></code></div>
+      <button id="retry-dsh-recovery" type="button" hidden>重试恢复</button>
+      <button id="use-official" type="button" title="切回官方入口，重启 Codex 后使用 ChatGPT 登录" hidden><i data-lucide="user-round"></i><span>官方账号</span></button>
     </section>
-    <section id="auto-repair-overview" class="auto-repair-overview" aria-label="旧对话兼容" hidden>
-      <div class="compatibility-entry"><span class="auto-repair-dot" aria-hidden="true"></span><div class="compatibility-entry-copy"><div class="compatibility-heading"><h2>旧对话兼容</h2><span id="compatibility-overview-phase" class="auto-repair-phase">未开启</span></div><span id="auto-repair-overview-text" hidden></span></div></div>
-      <div class="compatibility-entry-actions"><button id="open-global-provider" type="button" aria-haspopup="dialog" aria-controls="global-provider-dialog"><i data-lucide="arrow-right-left"></i><span>切换全局入口</span><code id="global-provider-overview"></code></button><button id="open-overview-records" type="button"><i data-lucide="history"></i>处理记录</button><button id="open-compatibility" type="button" aria-haspopup="dialog" aria-controls="compatibility-dialog">管理<i data-lucide="chevron-right"></i></button></div>
-    </section>
-    <section class="monitor-section" aria-label="实时请求监控">
+    <section class="monitor-section" id="monitor-panel" aria-label="实时请求监控" hidden>
       <div class="monitor-heading"><h2><i data-lucide="activity"></i>请求监控</h2><span class="monitor-scope" title="只统计经过本工具代理的请求，不包含其他电脑">仅本机</span><label class="monitor-toggle monitor-switch" title="监控本机请求；开关后需重启 Codex，开启期间保持本工具运行。"><input type="checkbox" id="monitor-toggle" role="switch" aria-label="请求监控"><span id="monitor-toggle-label">未开启</span></label></div>
       <div id="monitor-body" hidden>
         <div id="monitor-stats" class="monitor-stats"></div>
@@ -173,6 +174,7 @@
       </div>
     </section>
     <div id="notice" class="notice" role="status" hidden></div>
+    <button id="stop-test" hidden type="button">取消连接测试</button>
     <section id="update-banner" class="update-banner" aria-label="软件更新" hidden><div class="restart-card-heading"><span>软件更新</span><button id="close-update-reminder" class="icon" type="button" title="稍后更新" aria-label="稍后更新"><i data-lucide="x"></i></button></div><strong id="update-title">发现新版本</strong><p id="update-detail" role="status">保留 API 配置与 Key。</p><div class="restart-card-actions"><button id="install-update" class="primary" type="button"><i data-lucide="download"></i><span>更新并重启</span></button><button id="cancel-update" class="plain" type="button" hidden>取消下载</button><button id="update-later" class="plain" type="button">稍后</button></div></section>
     <section id="restart-reminder" class="restart-reminder" aria-label="重启提醒" hidden><div class="restart-card-heading"><span>配置待生效</span><button id="close-restart-reminder" class="icon" title="稍后重启" aria-label="稍后重启"><i data-lucide="x"></i></button></div><strong>重启 Codex</strong><p role="status">重新加载配置，继续你的对话。</p><div class="restart-card-actions"><button id="restart-now" class="primary"><i data-lucide="rotate-cw"></i><span>立即重启</span></button><button id="restart-later" class="plain">稍后</button></div></section>
     <div id="conflicts" class="notice warning" hidden></div>
@@ -182,6 +184,7 @@
         <div class="api-search-field"><i data-lucide="search" aria-hidden="true"></i><input id="api-search" type="search" placeholder="搜索名称、地址或模型" aria-label="搜索 API"></div>
         <div class="api-filter-actions">
           <button id="favorites-only" type="button" aria-pressed="false"><i data-lucide="star"></i>收藏</button>
+          <button id="stats-open" type="button" hidden><i data-lucide="chart-column"></i>本机统计</button>
           <button id="refresh-all" type="button"><i data-lucide="refresh-cw"></i>刷新用量</button>
           <div data-usage-refresh hidden></div>
         </div>
@@ -221,8 +224,9 @@
       <label>API 地址<input name="url" type="url" required placeholder="https://example.com/v1" autocomplete="off"></label>
       <label>API Key<div class="key-input"><input name="key" type="password" placeholder="填写 Key" autocomplete="new-password"><button type="button" id="toggle-key" class="icon" title="显示或隐藏密钥"><i data-lucide="eye"></i></button></div></label>
       <label id="profile-auth" hidden>认证方式<select name="auth"><option value="bearer">Bearer</option><option value="api-key">x-api-key</option></select></label>
-      <label>模型<div class="model-control"><input name="model" required value="gpt-6-sol" autocomplete="off"><button type="button" id="query-models">查询模型</button></div></label>
+      <label>模型<div class="model-control"><input name="model" required value="gpt-6-sol" autocomplete="off"><button type="button" class="icon" title="离线模型库" aria-label="离线模型库" id="catalog-open" hidden><i data-lucide="library"></i></button><button type="button" id="query-models">查询模型</button></div></label>
       <div id="model-picker" class="model-picker" hidden><label>选择模型<select id="model-list"><option value="">选择模型</option></select></label></div>
+      <div id="model-reference" hidden></div>
       <p id="model-notice" class="model-notice" role="status" hidden></p>
       <details id="profile-options" class="options"><summary>更多设置</summary><div class="options-body">
         <label id="profile-effort">推理档位<select name="effort"><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh" selected>XHigh</option></select></label>
@@ -244,6 +248,47 @@
       <div class="dialog-actions"><button type="button" id="cancel-transfer">取消</button><button type="submit" id="submit-transfer" class="primary"><i data-lucide="folder-output"></i><span id="transfer-command">导出</span></button></div>
     </form>
   </dialog>
+  <dialog id="catalog-dialog" aria-labelledby="catalog-title">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="catalog-title">离线模型库</h2><button class="icon" aria-label="关闭"><i data-lucide="x"></i></button></div>
+      <input type="search" id="catalog-search" placeholder="搜索模型或厂商" aria-label="搜索模型或厂商">
+      <div class="catalog-filters">
+        <select id="catalog-context" aria-label="最小上下文"><option value="0">全部上下文</option><option value="128000">128K 以上</option><option value="256000">256K 以上</option><option value="1000000">1M 以上</option></select>
+        <label><input id="catalog-image" type="checkbox">图片</label>
+        <label><input id="catalog-tools" type="checkbox">工具调用</label>
+      </div>
+      <div id="catalog-list"></div>
+      <small id="catalog-status" role="status"></small>
+    </form>
+  </dialog>
+  <dialog id="skills-dialog" aria-labelledby="skills-heading">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="skills-heading">本机技能</h2><button class="icon" aria-label="关闭"><i data-lucide="x"></i></button></div>
+      <div class="history-tools">
+        <input id="skills-search" type="search" placeholder="搜索技能" aria-label="搜索技能">
+        <select id="skills-client" aria-label="客户端"><option value="">全部客户端</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="dsh">DSH</option></select>
+        <button id="skills-refresh" type="button" class="icon" title="重新扫描" aria-label="重新扫描"><i data-lucide="refresh-cw"></i></button>
+      </div>
+      <div class="skill-summary"><small id="skills-status" role="status"></small><label><input type="checkbox" id="skills-diff">仅看差异</label></div>
+      <div id="skills-list"></div>
+    </form>
+  </dialog>
+  <dialog id="history-dialog" aria-labelledby="history-title">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="history-title">本机统计</h2><button class="icon" aria-label="关闭"><i data-lucide="x"></i></button></div>
+      <div class="history-tools">
+        <select id="stats-client" aria-label="客户端"><option value="all">全部客户端</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="dsh">DSH</option></select>
+        <select id="history-period" aria-label="统计周期"><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
+        <button type="button" id="history-refresh" class="icon" title="重新统计" aria-label="重新统计"><i data-lucide="refresh-cw"></i></button>
+      </div>
+      <div class="stats-view"><button type="button" aria-pressed="true" id="stats-daily">每日趋势</button><button type="button" aria-pressed="false" id="stats-models">模型排行</button>
+        <button type="button" class="icon" id="stats-export" title="导出每日明细 CSV" aria-label="导出每日明细 CSV" disabled><i data-lucide="download"></i></button>
+      </div>
+      <div id="history-result" role="status"></div>
+      <small id="stats-status" role="status"></small>
+      <small>ccusage · 本机所有账号合计，预估费用仅供参考</small>
+    </form>
+  </dialog>
   <dialog id="usage-dialog" aria-labelledby="usage-title">
     <form id="usage-form">
       <div class="dialog-heading"><h2 id="usage-title">刷新用量</h2><button type="button" id="close-usage" class="icon" aria-label="关闭"><i data-lucide="x"></i></button></div>
@@ -259,7 +304,7 @@
         <nav class="settings-nav" role="tablist" aria-label="设置分类">
           <button type="button" id="settings-tab-general" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-tab="general"><i data-lucide="sliders-horizontal"></i>外观与更新</button>
           <button type="button" id="settings-tab-data" role="tab" aria-selected="false" aria-controls="settings-panel-data" tabindex="-1" data-settings-tab="data"><i data-lucide="folder-open"></i>数据与日志</button>
-          <button type="button" id="settings-tab-support" role="tab" aria-selected="false" aria-controls="settings-panel-support" tabindex="-1" data-settings-tab="support"><i data-lucide="wrench"></i>问题排查</button>
+          <button type="button" id="settings-tab-support" role="tab" aria-selected="false" aria-controls="settings-panel-support" tabindex="-1" data-settings-tab="support"><i data-lucide="wrench"></i>高级工具</button>
           <button type="button" id="settings-tab-vpn" role="tab" aria-selected="false" aria-controls="settings-panel-vpn" tabindex="-1" data-settings-tab="vpn" hidden><i data-lucide="network"></i>VPN</button>
         </nav>
         <div class="settings-content">
@@ -322,6 +367,15 @@
             </div>
           </section>
           <section id="settings-panel-support" role="tabpanel" aria-labelledby="settings-tab-support" hidden>
+            <div class="settings-group" id="advanced-launch" hidden>
+              <h3>启动与连接</h3>
+              <div class="setting-row"><div class="setting-copy"><strong>SSH 隧道</strong></div><button id="tunnel-open" type="button"><i data-lucide="cable"></i>管理隧道</button></div>
+            </div>
+            <div class="settings-group" id="auto-repair-overview" hidden>
+              <h3>Codex</h3>
+              <div class="setting-row"><div class="setting-copy"><strong>全局入口</strong><p id="global-provider-overview"></p></div><button id="open-global-provider" type="button" aria-haspopup="dialog" aria-controls="global-provider-dialog"><i data-lucide="arrow-right-left"></i>切换入口</button></div>
+              <div class="setting-row"><div class="setting-copy"><strong>旧对话兼容</strong></div><button id="open-compatibility" type="button" aria-haspopup="dialog" aria-controls="compatibility-dialog"><i data-lucide="messages-square"></i>检查与修复</button></div>
+            </div>
             <div class="settings-group">
               <h3>诊断</h3>
               <div class="setting-row"><div class="setting-copy"><strong>诊断文件</strong><p>不含 API Key 或对话内容</p></div><button id="export-diagnostics" type="button"><i data-lucide="file-down"></i>导出诊断</button></div>
@@ -376,6 +430,44 @@
     <div class="dialog-actions"><span id="session-repair-count">未选择对话</span><button id="undo-session-repair" type="button">撤回上次修复</button><button id="apply-session-repair" type="button" class="primary" disabled>备份并修复</button></div>
   </dialog>
   <dialog id="auto-repair-records-dialog" aria-labelledby="auto-repair-records-title"><div class="dialog-heading"><div><div class="repair-dialog-eyebrow"><i data-lucide="history"></i><span>连接活动</span></div><h2 id="auto-repair-records-title">旧对话兼容记录</h2><p>最近 10 批 · 本机加密保存</p></div><button id="close-auto-repair-records" type="button" class="icon" aria-label="关闭处理记录"><i data-lucide="x"></i></button></div><div class="auto-repair-records-body"><p id="auto-repair-records-status" role="status"></p><div id="auto-repair-records"></div><div id="auto-repair-pending"></div></div><div class="auto-repair-records-footer"><i data-lucide="shield-check"></i><span>仅调整连接归属，保留聊天正文</span></div></dialog>
+  <dialog id="health-panel" aria-labelledby="health-title">
+    <div class="health-heading"><h2 id="health-title">健康检查</h2><button type="button" class="icon plain" id="health-close" aria-label="关闭" title="关闭"><i data-lucide="x"></i></button></div>
+    <p id="health-summary" role="status"></p>
+    <div id="health-rows"></div>
+    <div class="health-actions">
+      <button id="history-open" type="button"><i data-lucide="history"></i>配置历史</button>
+      <button id="health-cancel" type="button" hidden>取消检测</button>
+      <button id="health-refresh" type="button"><i data-lucide="refresh-cw"></i>重新检查</button>
+      <button id="health-fix" type="button" class="primary" hidden><i data-lucide="wrench"></i><span>一键修复</span></button>
+    </div>
+  </dialog>
+  <dialog id="tunnel-panel" aria-labelledby="tunnel-title">
+    <div class="tunnel-heading">
+      <h2 id="tunnel-title">SSH 隧道</h2>
+      <button id="tunnel-new" class="primary"><i data-lucide="plus"></i>新建</button>
+      <button class="icon plain" id="tunnel-close" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button>
+    </div>
+    <div id="tunnel-list"></div>
+    <form id="tunnel-edit" hidden autocomplete="off">
+      <label>连接名称<input name="name" maxlength="60" required></label>
+      <div class="tunnel-pair"><label>SSH 别名<input name="alias" placeholder="~/.ssh/config 中的 Host" required></label>
+      <label>本地端口<input name="localPort" type="number" min="1024" max="65535" required></label></div>
+      <div class="tunnel-pair"><label>模型服务器 IPv4<input name="host" placeholder="例如 10.0.0.2" required></label>
+      <label>服务端口<input name="port" type="number" min="1024" max="65535" required></label></div>
+      <label>模型 ID<input name="model" required maxlength="100"></label>
+      <label>模型 API Key<input name="key" type="password" autocomplete="new-password"></label>
+    </form>
+    <p id="tunnel-error" role="alert" hidden></p>
+    <div id="tunnel-actions" hidden><button id="tunnel-back">取消</button><button class="primary" id="tunnel-save">保存</button></div>
+  </dialog>
+  <dialog id="history-panel" aria-label="配置历史">
+    <div class="health-heading"><h2>配置历史</h2><button id="history-close" class="icon plain" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></div>
+    <select id="history-client" aria-label="客户端"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="dsh">DSH</option></select>
+    <p id="history-status" role="status"></p><div id="history-rows"></div>
+  </dialog>
+  <script src="./tunnels.js" defer></script>
+  <script src="./insights.js" defer></script>
+  <script src="./health-ui.js" defer></script>
   <script src="./session-repair-ui.js" defer></script>
   <script src="./vpn-ui.js" defer></script>
   <script src="./links-ui.js" defer></script>

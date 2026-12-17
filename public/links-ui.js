@@ -23,7 +23,14 @@
       const mark = el('span', 'quick-link-mark', markers[link.id] || Array.from(link.name)[0].toLocaleUpperCase()); mark.setAttribute('aria-hidden', 'true');
       anchor.append(mark, document.createTextNode(link.name)); openLink(anchor, link); target.append(anchor);
     }
-    if (!pinned.length) target.append(el('span', 'quick-links-empty', '从全部链接中点亮星标即可添加'));
+      if (!pinned.length) {
+        const pin = el('button', 'plain quick-links-empty', '添加常用网站');
+        pin.type = 'button';
+        pin.prepend(icon('plus'));
+        pin.onclick = () => $('open-links').click();
+        target.append(pin);
+        icons();
+      }
   }
   async function loadLinks() {
     const result = await request('links'); links = result.links; groups = result.groups; renderQuickLinks();

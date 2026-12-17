@@ -1,9 +1,9 @@
 {
   "name": "codex-api-manager",
-  "version": "1.0.76",
+  "version": "1.0.97",
   "updateNotice": {
-    "version": "1.0.76",
-    "summary": "修复重启 Codex 后提醒不收起，以及更新时卡在等待请求结束无法退出的问题。"
+    "version": "1.0.97",
+    "summary": "请求监控收进当前 API 旁的波形按钮，收起后暂停界面刷新。优化线路、账号列表和简洁版布局。"
   },
   "private": true,
   "type": "module",
@@ -21,25 +21,30 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "lucide": "0.468.0",
     "toml-eslint-parser": "1.0.3",
-    "lucide": "0.468.0"
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "playwright": "1.56.1",
+    "@ccusage/ccusage-win32-x64": "20.1.3",
     "electron": "44.5.1",
-    "electron-builder": "26.15.3"
+    "electron-builder": "26.15.3",
+    "playwright": "1.56.1"
   },
   "build": {
     "appId": "local.codex.api.manager",
     "productName": "API Switchboard",
     "executableName": "Codex API Manager",
     "asar": true,
+    "afterPack": "desktop/check-broker.cjs",
     "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "dist"
     },
     "files": [
       "desktop/main.cjs",
+      "desktop/history.cjs",
+      "desktop/skills.cjs",
       "desktop/preload.cjs",
       "desktop/restart-codex.cjs",
       "desktop/codex-install.cjs",
@@ -47,6 +52,9 @@
       "desktop/startup.cjs",
       "desktop/monitor-transport.cjs",
       "desktop/vpn-client.cjs",
+      "desktop/broker-runtime.cjs",
+      "desktop/broker-hash.json",
+      "desktop/managed-hashes.json",
       "desktop/access-config.cjs",
       "desktop/access-check.cjs",
       "desktop/access-window.cjs",
@@ -56,9 +64,16 @@
       "desktop/gemini-cli.cjs",
       "desktop/agy-cli.cjs",
       "desktop/windows-console.cjs",
+      "desktop/dsh-install.cjs",
       "desktop/agy-credentials.cjs",
       "core.mjs",
+      "health.mjs",
       "claude.mjs",
+      "dsh.mjs",
+      "dsh-ssh.mjs",
+      "dsh-yaml.mjs",
+      "dsh-layers.mjs",
+      "file-transactions.mjs",
       "gemini.mjs",
       "agy.mjs",
       "agy-quota.mjs",
@@ -80,11 +95,21 @@
     ],
     "extraResources": [
       {
+        "from": "node_modules/@ccusage/ccusage-win32-x64",
+        "to": "ccusage",
+        "filter": ["bin/ccusage.exe", "LICENSE"]
+      },
+      {
         "from": "vpn/artifacts/broker",
         "to": "vpn",
         "filter": [
           "Switchboard.Vpn.exe"
         ]
+      },
+      {
+        "from": "vpn/artifacts/managed",
+        "to": "vpn/managed",
+        "filter": ["Switchboard.Vpn.dll", "Switchboard.Vpn.deps.json", "Switchboard.Vpn.runtimeconfig.json", "YamlDotNet.dll"]
       },
       {
         "from": "vpn/artifacts/distribution",

@@ -25,6 +25,19 @@ internal static class Program
                 return 0;
             }
 #if VPN_FIXTURES
+            if (args is ["--verify-local", var verifyHome])
+            {
+                Paths.BackendHome = Path.GetFullPath(verifyHome);
+                Paths.PrepareRuntime();
+                return VerifyLocal().GetAwaiter().GetResult();
+                async Task<int> VerifyLocal()
+                {
+                    await using var svc = new ConnectionService(PortableImport.Open(verifyHome), 20818);
+                    var h = await svc.ConnectRegion(svc.Preferences.Value.LastRegion, verifyOnly: true);
+                    Console.WriteLine($"verified {h.Country} {h.InternetOk}");
+                    return h.InternetOk ? 0 : 1;
+                }
+            }
             if (args is ["--make-fixture", var fixtureHome])
             {
                 string data = Path.Combine(Path.GetFullPath(fixtureHome), "data");
@@ -66,12 +79,15 @@ internal static class Program
             catch (AbandonedMutexException) { }
             try
             {
-                Paths.PrivateDirectory(Paths.Local); Paths.PrivateDirectory(Paths.Runtime);
+                Paths.PrepareRuntime();
                 ProxyGuard.RecoverStale();
+                if (File.Exists(Paths.Lease)) return 15;
                 return Serve(pipe, int.Parse(parent)).GetAwaiter().GetResult();
             }
             finally { legacy.ReleaseMutex(); }
         }
+        catch (UnauthorizedAccessException) { return 13; }
+        catch (IOException) { return 16; }
         catch { return 1; }
     }
 
@@ -81,16 +97,23 @@ internal static class Program
         Paths.RuntimeRoot = Path.GetFullPath(local);
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern Microsoft.Win32.SafeHandles.SafeWaitHandle OpenProcess(uint access, bool inherit, int pid);
+
     private static async Task<int> Serve(string name, int parentPid, bool fixture = false, int basePort = 10818, int relay = 10839)
     {
         if (!Regex.IsMatch(name, "^api-switchboard-vpn-[0-9a-f]{32}$", RegexOptions.CultureInvariant)) return 2;
-        using var parent = Process.GetProcessById(parentPid);
+        // A process handle with SYNCHRONIZE alone is sufficient for lifetime tracking.
+        using var parent = new ManualResetEvent(false);
+        using var handle = OpenProcess(0x00100000, false, parentPid);
+        if (handle.IsInvalid) return 14;
+        parent.SafeWaitHandle = handle;
         using var accept = new CancellationTokenSource();
         var watch = WatchHost();
         async Task WatchHost()
         {
-            try { await parent.WaitForExitAsync(accept.Token); accept.Cancel(); }
-            catch (OperationCanceledException) { }
+            if (await Task.Run(() => WaitHandle.WaitAny(new WaitHandle[] { parent, accept.Token.WaitHandle })) == 0)
+                accept.Cancel();
         }
         var facade = new BrokerFacade(fixture, basePort, relay);
         int exitCode = 0;
@@ -130,8 +153,8 @@ internal static class Program
         finally
         {
             accept.Cancel();
-            await watch;
-            await facade.DisposeAsync();
+            try { await watch; }
+            finally { await facade.DisposeAsync(); }
         }
         return exitCode;
     }

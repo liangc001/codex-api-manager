@@ -50,10 +50,11 @@ public static class Connectivity
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { return (false, ""); }
     }
+    internal static string? SchoolHost(JsonObject? policy) => policy?["schoolProbe"]?["host"]?.ToString() ??
+        (policy?["schoolCidrs"] as JsonArray)?.Select(n => n?.ToString()).FirstOrDefault(n => n?.EndsWith("/32", StringComparison.Ordinal) == true)?.Split('/')[0];
     public static async Task<(bool Ok, string Detail)> School(CancellationToken ct, JsonObject? policy = null)
     {
-        string? address = policy?["schoolProbe"]?["host"]?.ToString() ??
-            (policy?["schoolCidrs"] as JsonArray)?.Select(n => n?.ToString()).FirstOrDefault(n => n?.EndsWith("/32", StringComparison.Ordinal) == true)?.Split('/')[0];
+        string? address = SchoolHost(policy);
         int port = policy?["schoolProbe"]?["port"]?.GetValue<int>() ?? 50014;
         if (address == null || port is < 1 or > 65535) return (false, "未配置校园网检测地址。");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(TimeSpan.FromSeconds(5));

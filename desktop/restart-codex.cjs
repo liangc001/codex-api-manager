@@ -67,13 +67,17 @@ try {
       $started = ($roots | Sort-Object CreationDate | Select-Object -First 1).CreationDate
       if ($started) { $startedAt = ([DateTimeOffset]$started.ToUniversalTime()).ToUnixTimeMilliseconds() }
     }
-    @{ executable = $target.executable; running = $processes.Count -gt 0; startedAt = $startedAt } | ConvertTo-Json -Compress
+    $relay = $null
+    if ($roots.Count -eq 1 -and $roots[0].CommandLine -match '(?:^|\s)--proxy-server=(http://127\.0\.0\.1:\d{1,5})(?:\s|$)') { $relay = $Matches[1] }
+    @{ executable = $target.executable; running = $processes.Count -gt 0; startedAt = $startedAt; relay = $relay } | ConvertTo-Json -Compress
     exit 0
   }
   if ($inputData.action -ne 'restart' -or $target.executable -ne $inputData.expectedExecutable) { throw 'Codex 安装位置发生变化，请重新点击重启。' }
   $proxy = $inputData.proxy
+  if ($inputData.openOnly -and $processes.Count) { throw 'Codex 已在运行，请重新点击打开。' }
   $taskbarPid = $null
   if ($proxy -and $proxy -notmatch '^http://127\.0\.0\.1:([1-9][0-9]{0,4})$') { throw 'Codex 代理地址无效。' }
+  if (-not $inputData.openOnly) {
   foreach ($item in $processes) {
     if ($item.ParentProcessId -notin $processes.ProcessId) {
       $process = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
@@ -90,6 +94,7 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(5)
   while ((@(Find-Processes $target.executable)).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
   if ((@(Find-Processes $target.executable)).Count -gt 0) { throw '无法关闭 Codex，请检查权限或手动退出后重试。' }
+  }
   if ($proxy) {
     # Direct launch preserves the process proxy. Explorer activation would discard it.
     # Clear HANDLE_FLAG_INHERIT on stdio handles so Codex does not keep Node's pipe open.
@@ -171,7 +176,7 @@ function restartInput(target, { proxy = null } = {}) {
     const match = typeof proxy === 'string' && /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(proxy);
     if (!match || Number(match[1]) > 65535) throw new Error('Codex 代理地址无效。');
   }
-  return { action: 'restart', expectedExecutable: target.executable, proxy };
+  return { action: 'restart', expectedExecutable: target.executable, proxy, openOnly: target.running === false };
 }
 
 function repairTaskbar(pid) {

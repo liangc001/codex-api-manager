@@ -33,24 +33,29 @@
     const input = $('simple-api');
     input.dataset.client = client;
     const active = state.profiles.find(p => p.active);
-    const prior = active && activeSelection[client] !== active.id ? active.id : selection[client];
-    activeSelection[client] = active?.id;
+    const currentId = isCodex() && state.current.official ? '@official' : active?.id;
+    const prior = currentId && activeSelection[client] !== currentId ? currentId : selection[client];
+    activeSelection[client] = currentId;
     input.replaceChildren(...state.profiles.map(p => new Option(p.name + (!p.hasKey ? ' · 未填写 Key' : ''), p.id)));
-    if (!state.profiles.length) input.append(new Option('先添加一个 API', ''));
-    input.value = state.profiles.some(p => p.id === prior) ? prior : active?.id || state.profiles[0]?.id || '';
+    if (isCodex()) input.prepend(new Option('ChatGPT 官方账号', '@official'));
+    if (!state.profiles.length && !isCodex()) input.append(new Option('先添加一个 API', ''));
+    input.value = state.profiles.some(p => p.id === prior) || isCodex() && prior === '@official' ? prior : currentId || state.profiles[0]?.id || (isCodex() ? '@official' : '');
     selection[client] = input.value;
     const selected = state.profiles.find(p => p.id === input.value);
     $('simple-client').value = client;
     $('simple-workspace').dataset.empty = state.profiles.length ? 'no' : 'yes';
-    $('simple-connection').textContent = active ? (!isClaude() && restartNeeded ? '待重启 · ' : '当前 · ') + active.name : '尚未切换';
+    $('simple-connection').textContent = state.current.official && isCodex() ? 'ChatGPT 官方账号' : active ? (!isClaude() && !isDsh() && restartNeeded ? '待重启 · ' : '当前 · ') + active.name : '尚未切换';
     $('simple-connection').title = active?.name || '';
-    $('simple-api-meta').textContent = selected ? new URL(selected.url).hostname + (selected.model ? ' · ' + selected.model : '') : '添加服务商地址和 Key 后即可使用';
-    $('simple-start').disabled = actionPending || !selected?.hasKey || (!isClaude() && installation?.installed === false);
+    const officialSelected = isCodex() && input.value === '@official';
+    $('simple-api-meta').textContent = officialSelected ? '使用 ChatGPT 账号登录 Codex' : selected ? new URL(selected.url).hostname + (selected.model ? ' · ' + selected.model : '') : '添加服务商地址和 Key 后即可使用';
+    $('simple-start').disabled = actionPending || (!officialSelected && !selected?.hasKey) || (!isClaude() && !isDsh() && installation?.installed === false);
     $('simple-start').querySelector('span').textContent = actionPending ? '启动中…' : '启动';
-    $('simple-start').title = isClaude() ? '切换 API 并打开 Claude Code' : '切换 API 并重新打开 Codex';
+    $('simple-start').title = isClaude() ? '切换 API 并打开 Claude Code' : isDsh() ? '切换 API' : '切换 API 并重新打开 Codex';
     $('simple-api').disabled = actionPending;
     $('simple-add').disabled = actionPending;
-    $('codex-setup').hidden = isClaude() || (mode === 'simple' && (!installation || installation.installed === true));
+    $('codex-setup').hidden = isClaude() || isDsh() || (mode === 'simple' && (!installation || installation.installed === true));
+    const slot = mode === 'full' && installation?.installed ? $('client-switcher') : $('simple-workspace');
+    if ($('codex-setup').parentElement !== slot) slot.append($('codex-setup'));
     $('simple-client').disabled = actionPending;
     $('open-links').querySelector('span').textContent = mode === 'simple' ? '常用网站' : '全部链接';
     window.lucide?.createIcons();
@@ -107,18 +112,20 @@
     if (busy || actionPending) return;
     if (isAgy()) { await window.managerAgy?.startSelected(); return; }
     const id = $('simple-api').value, selectedClient = client;
-    if (!state.profiles.some(p => p.id === id && p.hasKey)) return;
+    if (!state.profiles.some(p => p.id === id && p.hasKey) && !(isCodex() && id === '@official')) return;
     actionPending = true; render(); feedback('正在切换…');
     $('notice').hidden = true;
     let switched = false;
     await run(async () => {
-      try { await api('switch', { id }); if (selectedClient === 'codex') markConnectionChange(); switched = true; }
+      try { await api(id === '@official' ? 'switch-official' : 'switch', { id }); if (selectedClient === 'codex') markConnectionChange(); switched = true; }
       catch (error) { feedback(error.message, true); }
     });
     if (switched) {
       try {
         if (selectedClient === 'claude') {
           await api('open-claude-cli', {}); feedback('已打开新的 Claude Code');
+        } else if (selectedClient === 'dsh') {
+          feedback('配置已写入；未生效时请重开 DSH');
         } else {
           feedback('请确认重启 Codex…');
           const result = await requestCodexRestart();

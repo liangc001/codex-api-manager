@@ -47,13 +47,6 @@
     if (value.retryAt) times.append(timeRow('下次重试', value.retryAt));
     if (value.recordWarning) times.append(node('p', 'repair-error', value.recordWarning));
     get('check-auto-session-repair').disabled = !value.enabled || configuring || ['scanning', 'repairing'].includes(value.phase);
-    get('auto-repair-overview').hidden = !window.codexManager;
-    get('auto-repair-overview').dataset.phase = value.phase;
-    const overviewText = get('auto-repair-overview-text');
-    overviewText.hidden = ['off', 'idle'].includes(value.phase);
-    overviewText.textContent = overviewText.hidden ? '' : value.message;
-    get('compatibility-overview-phase').textContent = phases[value.phase] || '等待检查';
-    get('auto-repair-overview').title = value.message;
     if (value.phase === 'complete' && previous?.phase !== 'complete') notice(value.message + '，可查看处理记录。');
     if (get('auto-repair-records-dialog').open) renderRecords();
   }
@@ -65,8 +58,7 @@
     finally { configuring = false; get('auto-session-repair-toggle').disabled = false; await syncAuto(); }
   };
   window.codexManager?.onAutoSessionRepair?.(autoStatus);
-  syncAuto();
-  setInterval(syncAuto, 5000);
+  setInterval(() => { if (get('compatibility-dialog').open) syncAuto(); }, 5000);
   get('check-auto-session-repair').onclick = async () => {
     get('check-auto-session-repair').disabled = true;
     get('auto-session-repair-status').textContent = '正在检查运行条件…';
@@ -138,7 +130,7 @@
     const strong = document.createElement('strong'); strong.textContent = title;
     const small = document.createElement('span'); small.textContent = detail; row.append(strong, small); return row;
   }
-  get('open-auto-repair-records').onclick = get('open-overview-records').onclick = () => { get('auto-repair-records-dialog').showModal(); renderRecords(); };
+  get('open-auto-repair-records').onclick = () => { get('auto-repair-records-dialog').showModal(); renderRecords(); };
   get('close-auto-repair-records').onclick = () => get('auto-repair-records-dialog').close();
   const selected = () => [...get('session-repair-list').querySelectorAll('input:checked:not(:disabled)')].map(input => input.value);
   const status = (message, error = false) => { get('session-repair-notice').textContent = message; get('session-repair-notice').className = error ? 'repair-error' : ''; };

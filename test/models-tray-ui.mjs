@@ -105,6 +105,7 @@ try {
   await page.evaluate(() => load());
   assert.equal(await page.locator('[data-provider-count]').count(), 0);
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 2 }); });
+  await page.locator('#monitor-open').click();
   await page.locator('#monitor-toggle').click();
   await page.waitForFunction(() => !restartPending && !document.body.classList.contains('busy'));
   assert.equal(await page.locator('#monitor-toggle').isChecked(), true);

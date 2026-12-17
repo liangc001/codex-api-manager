@@ -18,6 +18,56 @@ export function parseConfig(text) {
   return getStaticTOMLValue(parseForESLint(text).ast);
 }
 
+export function officialConfig(text) {
+  const ast = parseForESLint(text).ast, top = ast.body[0], config = getStaticTOMLValue(ast), edits = [];
+  const remove = new Set(['model_provider', 'model', 'model_reasoning_effort', 'model_reasoning_summary', 'model_verbosity', 'forced_login_method', 'profile']);
+  for (const item of top.body) {
+    if (item.type === 'TOMLKeyValue' && remove.has(getStaticTOMLValue(item.key).join('.'))
+      || item.type === 'TOMLTable' && item.resolvedKey[0] === 'model_providers' && item.resolvedKey[1] === 'openai') {
+      edits.push(item.range);
+    }
+  }
+  const replacements = edits.map(([start, end]) => ({ start, end, text: '' }));
+  // Old sessions can retain a custom provider. Suspend providers sharing OpenAI
+  // auth, so a ChatGPT token cannot be sent to their third-party endpoints.
+  for (const table of top.body.filter(item => item.type === 'TOMLTable' && item.resolvedKey.length === 2 && item.resolvedKey[0] === 'model_providers' && item.resolvedKey[1] !== 'openai')) {
+    const provider = config.model_providers?.[table.resolvedKey[1]];
+    if (provider?.requires_openai_auth !== true || provider.env_key || provider.experimental_bearer_token || Object.keys({ ...provider.http_headers, ...provider.env_http_headers }).some(k => k.toLowerCase() === 'authorization')) continue;
+    const requires = table.body.find(item => item.type === 'TOMLKeyValue' && getStaticTOMLValue(item.key).join('.') === 'requires_openai_auth');
+    if (!requires) throw new Error('无法安全暂停旧 API 入口，请检查 Codex 配置。');
+    replacements.push({ start: requires.value.range[0], end: requires.value.range[1], text: 'false' });
+    replacements.push({ start: table.range[1], end: table.range[1], text: '\nenv_key = "API_SWITCHBOARD_API_MODE_ONLY"\n' });
+  }
+  for (const edit of replacements.sort((a, b) => b.start - a.start)) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+  const result = 'model_provider = "openai"\nforced_login_method = "chatgpt"\n' + text.replace(/^\s*\n/, '');
+  const checked = parseConfig(result);
+  if (checked.model_providers?.openai || Object.values(checked.model_providers || {}).some(p =>
+    p.requires_openai_auth === true && !p.env_key && !p.experimental_bearer_token &&
+    !Object.keys({ ...p.http_headers, ...p.env_http_headers }).some(k => k.toLowerCase() === 'authorization'))) {
+    throw new Error('无法安全隔离自定义 provider，请改用独立的 [model_providers.名称] 表后重试。');
+  }
+  return result;
+}
+
+function resumeApiProviders(text) {
+  const top = parseForESLint(text).ast.body[0], edits = [];
+  for (const table of top.body.filter(item => item.type === 'TOMLTable' && item.resolvedKey.length === 2 && item.resolvedKey[0] === 'model_providers')) {
+    const entry = key => table.body.find(item => item.type === 'TOMLKeyValue' && getStaticTOMLValue(item.key).join('.') === key);
+    const env = entry('env_key'), requires = entry('requires_openai_auth');
+    if (!env || getStaticTOMLValue(env.value) !== 'API_SWITCHBOARD_API_MODE_ONLY') continue;
+    if (!requires || getStaticTOMLValue(requires.value) !== false) throw new Error('旧 API 入口已被外部修改，请核对后再切换。');
+    edits.push({ start: env.range[0], end: env.range[1], text: '' }, { start: requires.value.range[0], end: requires.value.range[1], text: 'true' });
+  }
+  for (const edit of edits.sort((a, b) => b.start - a.start)) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+  return text;
+}
+
+function chatgptAuth(raw) {
+  if (!raw) return false;
+  try { const auth = JSON.parse(raw); return !!auth.tokens && typeof auth.tokens === 'object' && auth.auth_mode !== 'apikey'; }
+  catch { return false; }
+}
+
 function sharedAuthProviders(config) {
   return Object.entries(config.model_providers || {}).filter(([id, p]) => id !== 'codex_api_manager'
     && p.requires_openai_auth === true && p.wire_api === 'responses' && p.base_url
@@ -203,6 +253,11 @@ export class Manager {
     const saved = await readOptional(this.storePath);
     this.store = saved ? JSON.parse(saved) : { profiles: [], lastBackup: null };
     if (!saved) await this.persist();
+    if (this.storePath === path.join(this.dataDir, 'profiles.json')) {
+      const { FileTransaction } = await import('./file-transactions.mjs');
+      this.officialTransaction = new FileTransaction(this, 'codex-official', [this.configPath, this.authPath]);
+      await this.officialTransaction.recover();
+    }
   }
   async persist() { await atomicWrite(this.storePath, JSON.stringify(this.store, null, 2)); }
   async current() {
@@ -260,7 +315,9 @@ export class Manager {
     const needsLegacySync = sharedAuthProviders(current.config).some(([, p]) => p.base_url !== current.url);
     const connectionRevision = hash(JSON.stringify({ provider: current.config.model_provider, providers: current.config.model_providers,
       url: current.url, key: current.key, model: current.model, effort: current.effort }));
-    return { profiles, current: { url: current.url, model: current.model, provider: current.config.model_provider || '', needsLegacySync, needsProfileSync, needsProviderSync, connectionRevision }, configDir: this.home, dataDir: this.dataDir,
+    const official = (!current.config.model_provider || current.config.model_provider === 'openai') && current.config.forced_login_method !== 'api';
+    return { profiles, current: { url: current.url, model: current.model, provider: current.config.model_provider || '', official, needsLegacySync, needsProfileSync, needsProviderSync, connectionRevision }, configDir: this.home, dataDir: this.dataDir,
+      configError: this.officialTransaction?.status?.resolved === false ? this.officialTransaction.status.message : '',
       canRestore: !!this.store.lastBackup && (!this.store.lastBackup.origin || this.store.lastBackup.origin === this.origin), conflicts };
   }
   async readKey(id) {
@@ -332,29 +389,44 @@ export class Manager {
     try { await this.persist(); } catch (error) { this.store = previous; throw error; }
   }
   async switchTo(id) {
+    if (this.officialTransaction?.status?.resolved === false) throw new Error(this.officialTransaction.status.message);
     const p = this.store.profiles.find(p => p.id === id);
     if (!p?.encryptedKey) throw new Error('请先填写此 API 的 Key。');
     const config = await readOptional(this.configPath);
     const auth = await readOptional(this.authPath);
-    const nextConfig = updateConfig(config || '', p);
+    let nextConfig = updateConfig(resumeApiProviders(config || ''), p);
+    // API switching must release the official-login restriction while keeping all other settings.
+    nextConfig = nextConfig.replace(/^forced_login_method\s*=\s*["']chatgpt["'][^\r\n]*(?:\r?\n|$)/m, '');
     const nextAuth = JSON.stringify({ OPENAI_API_KEY: await this.codec.decrypt(p.encryptedKey) }, null, 2) + '\n';
     const backupName = `backup-${Date.now()}-${crypto.randomUUID()}.json`;
     await atomicWrite(path.join(this.dataDir, 'backups', backupName), await this.codec.encrypt(JSON.stringify({ config, auth })));
     if (await readOptional(this.configPath) !== config || await readOptional(this.authPath) !== auth) {
       throw new Error('备份期间 Codex 配置发生变化，请重试切换。');
     }
-    const previousBackup = this.store.lastBackup;
-    try {
-      await atomicWrite(this.authPath, nextAuth);
-      await atomicWrite(this.configPath, nextConfig);
-      this.store.lastBackup = { file: backupName, configHash: hash(nextConfig), authHash: hash(nextAuth), origin: this.origin };
-      await this.persist();
-    } catch (error) {
-      this.store.lastBackup = previousBackup;
-      try { await this.writePair(config, auth); }
-      catch { throw new Error('切换未完成，自动恢复失败。请使用数据目录中的加密备份恢复配置。'); }
-      throw error;
+    const next = { ...this.store, lastBackup: { file: backupName, configHash: hash(nextConfig), authHash: hash(nextAuth), origin: this.origin } };
+    if (chatgptAuth(auth)) next.officialAuth = await this.codec.encrypt(auth);
+    await this.officialTransaction.run([config, auth], [nextConfig, nextAuth], next, 'api');
+  }
+  async switchOfficial() {
+    const conflicts = ['OPENAI_API_KEY', 'OPENAI_BASE_URL'].filter(key => !!process.env[key]);
+    if (conflicts.length) throw new Error('环境变量可能覆盖官方登录，请先移除 ' + conflicts.join('、') + ' 后重启管理工具。');
+    const config = await readOptional(this.configPath), auth = await readOptional(this.authPath);
+    const nextConfig = officialConfig(config || '');
+    let nextAuth = auth;
+    if (!chatgptAuth(auth)) {
+      nextAuth = this.store.officialAuth ? await this.codec.decrypt(this.store.officialAuth) : null;
+      if (nextAuth && !chatgptAuth(nextAuth)) throw new Error('官方登录备份格式异常，请核对备份。');
     }
+    if (nextAuth) {
+      const saved = JSON.parse(nextAuth);
+      delete saved.OPENAI_API_KEY;
+      nextAuth = JSON.stringify(saved, null, 2) + '\n';
+    }
+    const file = 'backup-official-' + crypto.randomUUID() + '.json';
+    await atomicWrite(path.join(this.dataDir, 'backups', file), await this.codec.encrypt(JSON.stringify({ config, auth })));
+    await this.officialTransaction.run([config, auth], [nextConfig, nextAuth], { ...this.store,
+      lastBackup: { file, configHash: hash(nextConfig), authHash: hash(nextAuth), origin: this.origin } });
+    return { loginRequired: !chatgptAuth(nextAuth) };
   }
   async globalProviderOptions() {
     const current = await this.current();
@@ -370,16 +442,8 @@ export class Manager {
     const backupName = `backup-${Date.now()}-${crypto.randomUUID()}.json`;
     await atomicWrite(path.join(this.dataDir, 'backups', backupName), await this.codec.encrypt(JSON.stringify({ config, auth })));
     if (await readOptional(this.configPath) !== config || await readOptional(this.authPath) !== auth) throw new Error('备份期间 Codex 配置发生变化，请刷新后重试。');
-    const previousBackup = this.store.lastBackup;
-    try {
-      await atomicWrite(this.configPath, nextConfig);
-      this.store.lastBackup = { file: backupName, configHash: hash(nextConfig), authHash: hash(auth), origin: this.origin };
-      await this.persist();
-    } catch (error) {
-      this.store.lastBackup = previousBackup;
-      if (await readOptional(this.configPath) === nextConfig) await atomicWrite(this.configPath, config);
-      throw error;
-    }
+    await this.officialTransaction.run([config, auth], [nextConfig, auth], { ...this.store,
+      lastBackup: { file: backupName, configHash: hash(nextConfig), authHash: hash(auth), origin: this.origin } }, 'provider');
   }
   async writePair(config, auth) {
     for (const [file, content] of [[this.configPath, config], [this.authPath, auth]]) {
@@ -394,8 +458,7 @@ export class Manager {
     if (hash(config) !== b.configHash || hash(auth) !== b.authHash) throw new Error('配置已被其他程序修改，已停止恢复以保护这些改动。');
     const raw = await fs.readFile(path.join(this.dataDir, 'backups', b.file), 'utf8');
     const snapshot = JSON.parse(await this.codec.decrypt(raw));
-    try { await this.writePair(snapshot.config, snapshot.auth); this.store.lastBackup = null; await this.persist(); }
-    catch (error) { this.store.lastBackup = b; await this.writePair(config, auth); throw error; }
+    await this.officialTransaction.run([config, auth], [snapshot.config, snapshot.auth], { ...this.store, lastBackup: null }, 'undo');
   }
   async refresh(id, fetcher) {
     const p = this.store.profiles.find(p => p.id === id);
@@ -432,12 +495,12 @@ export class Manager {
     try { await this.persist(); }
     catch (error) { this.store = previous; throw error; }
   }
-  async testConnection(id, fetcher) {
+  async testConnection(id, fetcher, signal) {
     const p = this.store.profiles.find(p => p.id === id);
     if (!p?.encryptedKey) throw new Error('请先填写此 API 的 Key。');
     const { testConnection } = await import('./support.mjs');
-    const result = await testConnection(p, await this.codec.decrypt(p.encryptedKey), fetcher);
-    this.connectionTests.set(id, result);
+    const result = await testConnection(p, await this.codec.decrypt(p.encryptedKey), fetcher, signal);
+    if (!signal?.aborted && this.store.profiles.includes(p)) this.connectionTests.set(id, result);
     return result;
   }
 }
@@ -455,11 +518,20 @@ export function normalizeUsage(adapter, raw) {
     if (typeof value === 'string' && value.length <= 64 && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)) value = Number(value);
     return Number.isFinite(value) ? value : null;
   };
-  if (numeric(d.remaining) === null && !d.usage && !d.subscription && !d.rate_limits) throw new Error('服务商返回了无法识别的用量格式。');
+  if (adapter === 'deepseek') {
+    const account = Array.isArray(d.balance_infos) && d.balance_infos.find(item =>
+      ['CNY', 'USD'].includes(item?.currency) && numeric(item.total_balance) !== null);
+    if (!account) throw new Error('服务商返回了无法识别的用量格式。');
+    return { scope: '账户余额', remaining: numeric(account.total_balance), unit: account.currency,
+      granted: numeric(account.granted_balance), toppedUp: numeric(account.topped_up_balance) };
+  }
+  const remaining = numeric(d.remaining) ?? numeric(d.balance);
+  if (remaining === null && !d.usage && !d.subscription && !d.rate_limits) throw new Error('服务商返回了无法识别的用量格式。');
   const units = ['USD', 'CNY', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'HKD', 'TWD', 'SGD', 'KRW', '额度'];
   const windows = new Set(['daily', 'weekly', 'monthly', '5h', '1d', '7d']);
-  return { remaining: numeric(d.remaining), used: numeric(d.quota?.used ?? d.usage?.total?.actual_cost),
-    today: numeric(d.usage?.today?.actual_cost), tokens: numeric(d.usage?.today?.total_tokens), unit: !d.unit ? 'USD' : units.includes(d.unit) ? d.unit : '额度',
+  const unit = d.unit || d.currency;
+  return { remaining, used: numeric(d.quota?.used ?? d.usage?.total?.actual_cost),
+    today: numeric(d.usage?.today?.actual_cost), tokens: numeric(d.usage?.today?.total_tokens), unit: !unit ? (d.balance != null && d.remaining == null ? '额度' : 'USD') : units.includes(unit) ? unit : '额度',
     scope: d.quota ? '此 Key 额度' : d.subscription ? '套餐剩余额度' : d.balance !== undefined ? '账户余额' : '服务商用量',
     windows: (Array.isArray(d.rate_limits) ? d.rate_limits.slice(0, 50) : []).filter(w => w && typeof w === 'object').map(w => ({ name: windows.has(w.window) ? w.window : '额度窗口', used: numeric(w.used), limit: numeric(w.limit) })),
     subscription: d.subscription ? ['daily', 'weekly', 'monthly'].filter(w => numeric(d.subscription[`${w}_limit_usd`]) !== null).map(w => ({ name: w, used: numeric(d.subscription[`${w}_usage_usd`]), limit: numeric(d.subscription[`${w}_limit_usd`]) })) : [] };
@@ -488,11 +560,13 @@ async function readUsageBody(response) {
 export async function queryUsage(profile, key, fetcher = fetch) {
   const checkedAt = new Date().toISOString();
   if (profile.adapter === 'none') return { status: 'unsupported', message: '未配置用量查询', checkedAt };
-  const adapters = profile.adapter === 'auto' ? ['sub2api', 'newapi'] : [profile.adapter];
+  const official = /^https:\/\/api\.deepseek\.com(?:\/v1|\/anthropic)?\/?$/.test(profile.url);
+  const adapters = profile.adapter === 'auto' ? (official ? ['deepseek'] : ['sub2api', 'newapi']) : [profile.adapter];
   let lastError;
   for (const adapter of adapters) {
       const root = profile.url.replace(/\/v1\/?$/, '');
-      const endpoint = adapter === 'newapi' ? root + '/api/usage/token' : profile.url + (profile.auth ? '/v1/usage' : '/usage');
+      const endpoint = adapter === 'deepseek' && official ? 'https://api.deepseek.com/user/balance'
+        : adapter === 'newapi' ? root + '/api/usage/token' : profile.url + (profile.auth ? '/v1/usage' : '/usage');
     try {
       const options = { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10000), redirect: 'manual' };
       let response = await fetcher(endpoint, options);
@@ -511,7 +585,7 @@ export async function queryUsage(profile, key, fetcher = fetch) {
       const body = await readUsageBody(response);
       let raw;
       try { raw = JSON.parse(body); } catch { lastError = '该站点未返回用量数据'; continue; }
-      return { ...normalizeUsage(adapter, raw), status: 'ok', checkedAt };
+      return { ...normalizeUsage(adapter, raw), source: adapter, status: 'ok', checkedAt };
     } catch (e) {
       // Only fixed messages reach unencrypted snapshots, never transport errors or upstream strings.
       const known = new Set(['服务商用量接口发生不兼容的跳转', 'Key 无效，或没有用量查询权限', '用量响应过大',
@@ -520,6 +594,7 @@ export async function queryUsage(profile, key, fetcher = fetch) {
         : e.cause?.message === 'unexpected redirect' ? '服务商用量接口发生不兼容的跳转'
         : known.has(e.message) || /^查询失败（HTTP [1-5]\d\d）$/.test(e.message) ? e.message
         : '连接失败，请检查地址、网络和 HTTPS 证书';
+      if (lastError === '服务商返回了无法识别的用量格式。' && adapter === 'sub2api') continue;
       break;
     }
   }

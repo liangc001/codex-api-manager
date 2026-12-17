@@ -4,8 +4,24 @@ const refreshedUsage = new Set();
 window.codexManager?.onUsageRefreshed?.(name => refreshedUsage.add(name));
 let client = 'codex';
 const isClaude = () => client === 'claude';
+const isDsh = () => client === 'dsh';
 const isAgy = () => client === 'agy';
 const isCodex = () => client === 'codex';
+let expandedMonitor = null;
+function updateMonitorPanel() {
+  const available = (isCodex() || isClaude()) && !!state?.monitor;
+  if (!available || expandedMonitor !== client) expandedMonitor = null;
+  const open = expandedMonitor === client;
+  $('monitor-open').hidden = !available;
+  $('monitor-open').setAttribute('aria-expanded', String(open));
+  $('monitor-open').classList.toggle('enabled', !!state?.monitor?.enabled);
+  $('monitor-panel').hidden = !open;
+}
+$('monitor-open').onclick = () => {
+  expandedMonitor = expandedMonitor === client ? null : client;
+  updateMonitorPanel();
+  if (expandedMonitor) renderMetrics(state.monitor);
+};
 let transferMode, transferPreview, transferClient;
 let editorGeneration = 0, editorKeyChanged = false;
 let modelQueryGeneration = 0;
@@ -29,7 +45,7 @@ function rememberRestartBaseline(revision) {
 }
 function renderRestartReminder() {
   if (state) {
-    const mode = state.monitor?.enabled ? '监控中' : /^http:\/\/127\.0\.0\.1[:/]/.test(state.current.url || '') ? '代理待恢复' : state.current.url ? '直连' : '未配置';
+    const mode = isCodex() && state.current.official ? '官方账号' : state.monitor?.enabled ? '监控中' : /^http:\/\/127\.0\.0\.1[:/]/.test(state.current.url || '') ? '代理待恢复' : state.current.url ? '直连' : '未配置';
     const pending = isCodex() && restartNeeded;
     $('connection-status').textContent = mode + (pending ? ' · 待重启' : '');
     $('connection-status').classList.toggle('pending', pending);
@@ -165,6 +181,7 @@ async function load() {
   if (requestedClient !== client || generation !== loadGeneration) return;
   state = nextState;
   const providerButton = $('open-global-provider');
+  $('auto-repair-overview').hidden = !window.codexManager || !isCodex();
   if (providerButton) {
     providerButton.title = state.current.provider ? `当前入口：${state.current.provider}` : '切换全局入口';
     $('global-provider-overview').textContent = state.current.provider || '未配置';
@@ -191,6 +208,18 @@ async function run(fn) {
   try { await fn(); await load(); } catch (e) { notice(e.message, true); }
   finally { busy = false; document.body.classList.remove('busy'); }
 }
+async function useOfficialAccount() {
+  if (!isCodex() || busy) return false;
+  let switched = false;
+  await run(async () => {
+    await api('switch-official', {});
+    switched = true; markConnectionChange();
+    notice('已切回官方入口。重启 Codex 后，使用 ChatGPT 登录。');
+  });
+  return switched;
+}
+$('use-official').onclick = useOfficialAccount;
+$('retry-dsh-recovery').onclick = () => run(async () => { await api('retry-dsh-recovery', {}); notice('已完成恢复检查。'); });
 $('client-switcher').hidden = !window.codexManager;
 async function selectClient(next) {
   if (busy || next === client || document.querySelector('dialog[open]')) return;
@@ -206,6 +235,7 @@ async function selectClient(next) {
 }
 $('client-codex').onclick = () => selectClient('codex');
 $('client-claude').onclick = () => selectClient('claude');
+$('client-dsh').onclick = () => selectClient('dsh');
 $('client-agy').onclick = () => selectClient('agy');
 function metric(label, value, unit) {
   const d = el('div', 'metric'); d.append(el('span', '', label));
@@ -217,7 +247,7 @@ function renderUsage(p) {
   const row = el('div', 'usage'); const u = p.usage;
   if (u?.status === 'ok') {
     const metrics = el('div', 'usage-metrics');
-    metrics.append(metric(u.scope || '剩余', u.unlimited ? '无限额' : number(u.remaining), u.unlimited ? '' : u.unit));
+    if (u.unlimited || u.remaining != null) metrics.append(metric(u.scope || '剩余', u.unlimited ? '无限额' : number(u.remaining), u.unlimited ? '' : u.unit));
     if (u.used != null) metrics.append(metric('累计使用', number(u.used), u.unit));
     if (u.today != null) metrics.append(metric('今日花费', number(u.today), u.unit));
     if (u.tokens != null) metrics.append(metric('今日 Token', number(u.tokens)));
@@ -258,20 +288,23 @@ if (window.codexManager) {
 function renderUsageRefreshInterval() {
   if (savingUsageInterval) return;
   for (const select of usageRefreshSelects) {
+    select.closest('[data-usage-refresh]').hidden = isDsh();
     select.disabled = !state?.settings;
     select.value = String(state?.settings?.usageRefreshMinutes ?? 0);
   }
 }
 function render() {
   renderUsageRefreshInterval();
+  updateMonitorPanel();
   document.body.dataset.client = client;
   $('client-codex').setAttribute('aria-pressed', String(isCodex()));
   $('client-claude').setAttribute('aria-pressed', String(isClaude()));
+  $('client-dsh').setAttribute('aria-pressed', String(isDsh()));
   $('help').hidden = !isCodex();
   $('client-agy').setAttribute('aria-pressed', String(isAgy()));
   $('add').querySelector('span').textContent = isAgy() ? '添加账号' : '添加 API';
   $('settings').hidden = !state.settings;
-  $('restart-codex').hidden = !window.codexManager;
+  $('restart-codex').hidden = !window.codexManager || isDsh();
   if (isAgy()) {
     if (state.settings && !$('settings-dialog').open) window.managerTheme.apply(state.settings.theme, true);
     $('restart-codex').title = '打开 Antigravity · agy';
@@ -282,7 +315,13 @@ function render() {
   if ($('api-details').open) renderApiDetails();
   if (state.settings && !$('settings-dialog').open) window.managerTheme.apply(state.settings.theme, true);
   const active = state.profiles.find(p => p.active);
-  $('current-name').textContent = active?.name || (state.current.url ? (isClaude() ? 'Claude Code 当前连接' : 'Codex 当前连接') : '尚未配置');
+  $('current-name').textContent = isCodex() && state.current.official ? 'ChatGPT 官方账号' : active?.name || (state.current.url ? (isClaude() ? 'Claude Code 当前连接' : isDsh() ? 'DSH 当前连接' : 'Codex 当前连接') : '尚未配置');
+  $('use-official').hidden = !isCodex() || !window.codexManager;
+  $('use-official').disabled = !!state.current.official;
+  $('use-official').querySelector('span').textContent = state.current.official ? '已选官方' : '官方账号';
+  $('retry-dsh-recovery').hidden = !isDsh() || state.dshRecovery?.resolved !== false;
+  document.querySelector('.current .eyebrow').textContent = isCodex() && state.current.official ? '当前账号' : '当前 API';
+  $('refresh-all').hidden = isDsh();
   $('current-url').textContent = state.current.url || '';
   $('current-url').hidden = !state.current.url;
   $('current-model').textContent = state.current.model || '';
@@ -290,17 +329,17 @@ function render() {
   $('count').textContent = state.profiles.length;
   $('restore').disabled = !state.canRestore;
   $('settings').hidden = !state.settings;
-  $('restart-codex').hidden = !window.codexManager;
+  $('restart-codex').hidden = !window.codexManager || isDsh();
   $('restart-codex').title = isClaude() ? '打开新的 Claude Code CLI' : '重启 Codex App';
   $('restart-codex').replaceChildren(icon(isClaude() ? 'terminal' : 'rotate-cw'));
   $('restart-codex').setAttribute('aria-label', $('restart-codex').title);
   renderRestartReminder();
   $('import-file').hidden = $('export-file').hidden = !window.codexManager;
   $('export-file').disabled = !state.profiles.length;
-  $('import').title = `导入当前 ${isClaude() ? 'Claude Code' : 'Codex'} 配置`;
+  $('import').title = `导入当前 ${isClaude() ? 'Claude Code' : isDsh() ? 'DSH' : 'Codex'} 配置`;
   $('import').setAttribute('aria-label', $('import').title);
-  $('conflicts').hidden = !state.configError && !state.conflicts.length;
-  $('conflicts').textContent = state.configError || `环境变量可能覆盖连接：${state.conflicts.join('、')}`;
+  $('conflicts').hidden = !state.configError && !state.conflicts?.length;
+  $('conflicts').textContent = state.configError || `环境变量可能覆盖连接：${(state.conflicts ?? []).join('、')}`;
   $('profiles').replaceChildren();
   const groups = new Map();
   const query = $('api-search').value.trim().toLocaleLowerCase();
@@ -311,7 +350,7 @@ function render() {
     if (!groups.has(url)) {
       const section = el('section', 'profile-group'); section.setAttribute('aria-label', url);
       const heading = el('div', 'profile-group-heading');
-      heading.append(el('h3', 'mono', url), el('span', 'profile-group-count'));
+      heading.append(icon('server'), el('h3', 'mono', url), el('span', 'profile-group-count'));
       const list = el('div', 'profile-group-list');
       section.append(heading, list); $('profiles').append(section);
       groups.set(url, { heading, list, count: 0 });
@@ -324,15 +363,16 @@ function render() {
     title.append(button('panel-top', '查看详情 ' + p.name, () => openApiDetails(p.id), '详情', 'profile-details-button'));
     if (!p.hasKey) title.append(el('span', 'badge empty', '未填写 Key'));
     info.append(title);
-    const meta = el('div', 'profile-meta'); meta.append(el('span', '', p.model || '默认模型'), el('span', '', isClaude() ? (p.auth === 'api-key' ? 'x-api-key' : 'Bearer') : p.effort));
+    const meta = el('div', 'profile-meta'); meta.append(el('span', '', p.model || '默认模型'), el('span', '', isClaude() ? (p.auth === 'api-key' ? 'x-api-key' : 'Bearer') : isDsh() ? 'DSH' : p.effort));
     info.append(meta);
     const actions = el('div', 'profile-actions');
     const needsSync = p.active && (state.current.needsLegacySync || state.current.needsProfileSync || state.current.needsProviderSync);
-    const switcher = button('arrow-right-left', needsSync ? state.current.needsProviderSync ? '统一当前 API 的连接入口' : state.current.needsProfileSync ? '同步 API 配置' : '同步旧对话连接' : p.active ? '已配置为当前 API' : '切换到此 API', () => {
+    const switcher = button(needsSync ? 'refresh-cw' : p.active ? 'check' : 'arrow-right-left', needsSync ? state.current.needsProviderSync ? '统一当前 API 的连接入口' : state.current.needsProfileSync ? '同步 API 配置' : '同步旧对话连接' : p.active ? '已配置为当前 API' : '切换到此 API', () => {
       if (!p.hasKey) { openEditor(p); return; }
       run(async () => {
         await api('switch', { id: p.id });
         if (isClaude()) { notice('已切换，请重新打开 Claude Code CLI。'); return; }
+        if (isDsh()) { notice('配置已写入；若 DSH 未生效，请重新打开 DSH。'); return; }
         markConnectionChange();
         if (guideStep >= 2) guideStep = p.id === guideProfileId ? 3 : 2;
         notice('已切换，请重启 Codex。');
@@ -393,6 +433,9 @@ function renderApiDetails() {
   }
   noteBody.append(el('p', '', '查询范围：来自上游；同一 Key 在其他电脑使用的消耗可能计入，但不能据此判断是谁使用。'));
   if (u?.status === 'ok') {
+    if (u.granted != null) metric('赠送余额', number(u.granted) + ' ' + u.unit);
+    if (u.toppedUp != null) metric('充值余额', number(u.toppedUp) + ' ' + u.unit);
+    if (u.source) row(usage, '查询接口', ({ deepseek: 'DeepSeek', newapi: 'New API', sub2api: 'Sub2API' })[u.source] || '服务商');
     if (u.unlimited || u.remaining != null) metric('剩余额度', u.unlimited ? '无限额' : number(u.remaining) + ' ' + (u.unit || ''), '上游返回的可用余额或额度；不代表剩余并发。');
     if (u.used != null) metric('累计使用', number(u.used) + ' ' + (u.unit || ''), '累计范围由服务商定义，不能默认理解为今天或本月。');
     if (u.today != null) metric('今日花费', number(u.today) + ' ' + (u.unit || ''), '“今日”的日期边界由服务商决定。');
@@ -412,6 +455,7 @@ function renderApiDetails() {
   row(config, '模型', p.model || '默认模型');
   const efforts = { minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '最高' };
   if (isClaude()) row(config, '认证方式', p.auth === 'api-key' ? 'x-api-key' : 'Bearer');
+  else if (isDsh()) row(config, '认证方式', 'x-api-key');
   else row(config, '推理强度', efforts[p.effort] || p.effort, '影响模型思考深度；支持情况由服务商决定。');
   row(config, '密钥', p.hasKey ? '已保存' : '未填写', '查看或修改 Key，请点击编辑 API。');
   noteBody.append(el('p', '', '本机监控：只看到经过本工具的请求，其他电脑直接访问服务商的请求不可见。'), el('p', '', '其他人 / 全局并发：当前不支持。需要服务商提供账户级请求或并发接口及查询权限；现有用量接口没有这些数据。'));
@@ -427,9 +471,11 @@ $('details-refresh').onclick = async () => {
 };
 function renderMetrics(m) {
   if (!m) return;
+  if (m.recoveryWarning) notice(m.recoveryWarning, true);
+  if (expandedMonitor !== client) return;
   $('monitor-toggle').checked = m.enabled;
   $('monitor-toggle-label').textContent = m.enabled ? '已开启' : '未开启';
-  $('monitor-toggle').disabled = busy;
+  $('monitor-toggle').disabled = monitorChanging;
   const hasData = m.enabled || m.active || m.success || m.failed;
   $('monitor-body').hidden = !hasData;
   $('monitor-stats').replaceChildren(
@@ -452,7 +498,6 @@ function renderMetrics(m) {
     tr.append(el('td', '', milliseconds(r.firstByte)), el('td', '', milliseconds(r.duration))); $('request-rows').append(tr);
   }
   if (!m.recent.length) { const tr = el('tr'); const td = el('td', 'usage-message', '暂无请求'); td.colSpan = 5; tr.append(td); $('request-rows').append(tr); }
-  if (m.recoveryWarning) notice(m.recoveryWarning, true);
 }
 async function openEditor(p) {
   const generation = ++editorGeneration; editorKeyChanged = false;
@@ -460,15 +505,18 @@ async function openEditor(p) {
   editingId = p?.id || null; const form = $('profile-form'); form.reset(); $('profile-options').open = false;
   $('editor-title').textContent = p ? '编辑 API' : '添加 API';
   for (const key of ['name', 'url', 'model', 'effort', 'adapter', 'auth']) if (p && p[key] !== undefined) form.elements[key].value = p[key];
-  $('profile-auth').hidden = isCodex(); $('profile-effort').hidden = isClaude();
-  form.elements.model.required = isCodex();
+  $('profile-auth').hidden = isCodex() || isDsh(); $('profile-effort').hidden = isClaude() || isDsh();
+  $('profile-options').hidden = isDsh();
+  form.elements.model.required = isCodex() || isDsh();
   if (!p && isClaude()) form.elements.model.value = '';
-  form.elements.model.placeholder = isClaude() ? '留空使用 Claude Code 默认模型' : '';
-  form.elements.url.placeholder = isClaude() ? 'https://example.com/anthropic' : 'https://example.com/v1';
+  if (!p && isDsh()) form.elements.model.value = '';
+  form.elements.model.placeholder = isClaude() ? '留空使用 Claude Code 默认模型' : isDsh() ? 'deepseek-chat' : '';
+  form.elements.url.placeholder = isClaude() ? 'https://example.com/anthropic' : isDsh() ? 'https://api.deepseek.com/anthropic' : 'https://example.com/v1';
   form.elements.key.type = 'password'; form.elements.key.value = ''; form.elements.key.placeholder = p?.hasKey ? '读取中...' : '填写 Key';
   const submit = form.querySelector('[type="submit"]');
   form.elements.key.disabled = $('toggle-key').disabled = submit.disabled = !!p?.hasKey;
   $('editor').showModal(); renderGuide(); icons();
+  form.elements.model.dispatchEvent(new Event('input'));
   if (p?.hasKey) {
     try {
       const { result } = await api('read-key', { id: p.id });
@@ -483,6 +531,7 @@ async function openEditor(p) {
   }
 }
 function resetModels() {
+  if (isDsh()) api('cancel-models', {}).catch(() => {});
   modelQueryGeneration++;
   $('model-picker').hidden = true;
   $('model-list').replaceChildren(new Option('选择模型', ''));
@@ -511,7 +560,12 @@ $('query-models').onclick = async () => {
     if (generation === modelQueryGeneration && editor === editorGeneration) { $('query-models').disabled = false; $('query-models').textContent = '查询模型'; }
   }
 };
-$('model-list').onchange = event => { if (event.target.value) $('profile-form').elements.model.value = event.target.value; };
+$('model-list').onchange = event => {
+  if (!event.target.value) return;
+  const field = $('profile-form').elements.model;
+  field.value = event.target.value;
+  field.dispatchEvent(new Event('input'));
+};
 $('hide-to-tray').hidden = !window.codexManager;
 $('hide-to-tray').onclick = async () => { try { await api('hide-to-tray', {}); } catch (e) { notice(e.message, true); } };
 window.codexManager?.onTrayAction?.(async value => {
@@ -593,11 +647,21 @@ async function restartCodex() {
 $('restart-codex').onclick = $('restart-now').onclick = restartCodex;
 $('restart-later').onclick = $('close-restart-reminder').onclick = () => { restartDismissed = true; renderRestartReminder(); };
 async function testProfile(p) {
-  await run(async () => {
+  const stop = $('stop-test');
+  if (!stop.hidden) return;
+  stop.hidden = !window.codexManager;
+  stop.onclick = () => api('cancel-test').catch(() => {});
+  try {
     const response = await api('test-connection', { id: p.id });
     if (response.canceled) return;
-    notice(`${p.name}：${response.result.message}`, response.result.status === 'error');
-  });
+    notice(p.name + ' · ' + testSummary(response.result), response.result.status === 'error');
+    await load();
+  } catch (e) { notice(e.message, true); }
+  finally { stop.hidden = true; }
+}
+function testSummary(r) {
+  return [r.httpStatus && 'HTTP ' + r.httpStatus, r.message, r.status === 'error' && r.hint,
+    Number.isFinite(r.durationMs) && r.durationMs + ' ms'].filter(Boolean).join(' · ');
 }
 $('export-diagnostics').onclick = async () => {
   if (busy) return;
@@ -607,12 +671,16 @@ $('export-diagnostics').onclick = async () => {
   finally { button.disabled = false; }
 };
 $('close-editor').onclick = $('cancel-editor').onclick = () => { $('profile-form').elements.key.value = ''; $('editor').close(); };
-$('editor').addEventListener('close', () => { editorGeneration++; editorKeyChanged = false; $('profile-form').elements.key.value = ''; renderGuide(); });
+$('editor').addEventListener('close', () => { resetModels(); editorGeneration++; editorKeyChanged = false; $('profile-form').elements.key.value = ''; renderGuide(); });
 $('profile-form').elements.key.addEventListener('input', () => { editorKeyChanged = true; });
 $('toggle-key').onclick = () => { const input = $('profile-form').elements.key; input.type = input.type === 'password' ? 'text' : 'password'; };
 $('profile-form').onsubmit = e => {
   e.preventDefault(); if (busy || e.target.querySelector('[type="submit"]').disabled) return;
   const data = Object.fromEntries(new FormData(e.target)); data.id = editingId;
+  if (isDsh()) {
+    const existing = state.profiles.find(p => p.id === editingId && p.model === data.model);
+    if (existing) for (const field of ['contextWindow', 'maxTokens', 'inputModalities']) data[field] = existing[field];
+  }
   if (editingId && !editorKeyChanged) data.key = '';
   run(async () => {
     const beforeIds = new Set(state.profiles.map(p => p.id));
@@ -688,14 +756,22 @@ $('restore').onclick = () => run(async () => {
   const wasPending = restartNeeded;
   await api('restore', {});
   if (isClaude()) { notice('已撤销，请重新打开 Claude Code CLI。'); return; }
+  if (isDsh()) { notice('已撤销切换。'); return; }
   state = await api('state');
   const needsRestart = restartBaseline ? state.current.connectionRevision !== restartBaseline : !wasPending;
   setRestartNeeded(needsRestart);
   notice(needsRestart ? '已撤销，请重启 Codex。' : '已撤销切换。');
 });
-$('monitor-toggle').onchange = e => {
+let monitorChanging = false;
+$('monitor-toggle').onchange = async e => {
   const enabled = e.target.checked;
-  run(async () => {
+  if (busy || monitorChanging) {
+    e.target.checked = !!state.monitor?.enabled;
+    return;
+  }
+  monitorChanging = true;
+  e.target.disabled = true;
+  try { await run(async () => {
     const response = await api('monitor', { enabled });
     if (response.canceled) return;
     if (isClaude()) { notice(`监控已${enabled ? '开启' : '关闭'}，请重新打开 Claude Code CLI。`); return; }
@@ -703,7 +779,11 @@ $('monitor-toggle').onchange = e => {
     if (response.result?.restarted) { await load(); setRestartNeeded(false); }
     notice(enabled ? '监控已开启，请重启 Codex。' : response.result?.restarted ? '监控已关闭，Codex 已重新加载直连配置。'
       : response.result?.restartFailed ? '监控已关闭，但重启 Codex 失败，请手动重新打开。' : '监控已关闭，请重启 Codex；CLI 也需重新打开。', !!response.result?.restartFailed);
-  });
+  }); } finally {
+    monitorChanging = false;
+    $('monitor-toggle').disabled = false;
+    $('monitor-toggle').checked = !!state.monitor?.enabled;
+  }
 };
 function settingsNotice(text, error = false) {
   $('settings-notice').textContent = text;
@@ -727,7 +807,7 @@ function renderSettings() {
   $('log-path').textContent = s.logDir;
   $('settings-path').textContent = s.settingsFile;
   $('codex-path').textContent = state.configDir;
-  $('client-config-label').textContent = isAgy() ? 'Antigravity · agy 配置目录' : isClaude() ? 'Claude Code 配置目录' : 'Codex 配置目录';
+  $('client-config-label').textContent = isAgy() ? 'Antigravity · agy 配置目录' : isClaude() ? 'Claude Code 配置目录' : isDsh() ? 'DSH 配置目录' : 'Codex 配置目录';
   $('codex-path').nextElementSibling.title = '打开' + $('client-config-label').textContent;
   $('cache-path').textContent = state.cacheDir;
   settingsNotice(s.warning || '', !!s.warning);
@@ -903,7 +983,7 @@ $('transfer-form').onsubmit = async event => {
   finally { busy = false; $('transfer-form').removeAttribute('aria-busy'); }
 };
 setInterval(async () => {
-  if (metricsBusy || !state) return;
+  if (metricsBusy || !state || document.hidden) return;
   metricsBusy = true;
   const requestedClient = client;
   try {
@@ -912,9 +992,13 @@ setInterval(async () => {
       try { await load(); }
       catch { refreshedUsage.add(requestedClient); }
     }
-    if (requestedClient === 'agy' || requestedClient !== client) return;
+    if (requestedClient !== client || expandedMonitor !== client || document.body.dataset.interface === 'simple' ||
+      busy || !state.monitor?.enabled) return;
     const metrics = await api('metrics');
-    if (client === requestedClient && document.body.dataset.client === client) renderMetrics(metrics);
+    if (client === requestedClient && expandedMonitor === client && !busy && state.monitor?.enabled) {
+      state.monitor = metrics;
+      renderMetrics(metrics);
+    }
   } catch {}
   finally { metricsBusy = false; }
 }, 1000);
@@ -1032,7 +1116,7 @@ $('cancel-update').onclick = async () => {
   finally { updateCancelPending = false; if (updateState) renderUpdate(updateState); }
 };
 async function pollUpdate() {
-  if (!window.codexManager || updatePollBusy) return;
+  if (!window.codexManager || updatePollBusy || document.hidden) return;
   updatePollBusy = true;
   try {
     renderUpdate(await api('update-status'));
