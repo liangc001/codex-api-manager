@@ -16,9 +16,9 @@
 </p>
 
 > [!IMPORTANT]
-> **Windows 版首次启动需要密码，请私下联系[作者 @liangc001](https://github.com/liangc001) 获取。**
+> **API 管理免密码。仅 VPN 需要密码，请私下联系[作者 @liangc001](https://github.com/liangc001) 获取。**
 >
-> 启动密码仅用于解锁软件。请自行配置服务商 API Key。请勿在公开 Issue 或截图中分享密码、Key、订阅链接或配置文件。
+> 从 v1.0.102 起，打开软件即可添加自己的 API Key。不使用 VPN 可直接跳过解锁。请勿在公开 Issue 或截图中分享密码、Key、订阅链接或配置文件。
 
 <p align="center">
   <a href="https://github.com/liangc001/codex-api-manager/releases/latest/download/Codex-API-Manager.exe"><img src="https://img.shields.io/badge/下载_Windows_EXE-39be84?style=for-the-badge" alt="下载 Windows EXE"></a>
@@ -92,7 +92,7 @@
 
 **① 下载并启动**
 
-[下载 Windows 便携版](https://github.com/liangc001/codex-api-manager/releases/latest/download/Codex-API-Manager.exe)，放到有写入权限的文件夹，双击启动。下载文件沿用 `Codex-API-Manager.exe`，以兼容旧版更新。首次启动输入维护者提供的密码，自动准备随包加密的 VPN，此电脑后续自动登录；更新仍在应用内完成。
+[下载 Windows 便携版](https://github.com/liangc001/codex-api-manager/releases/latest/download/Codex-API-Manager.exe)，放到有写入权限的文件夹，双击启动。需要 VPN 时点击主页的「解锁 VPN」。成功后本机记住授权，已有配置会保留。详见[VPN 解锁与隐私](docs/access.md)。
 
 **② 添加 API**
 
