@@ -15,6 +15,11 @@
   Windows 便携工具 · 支持 Codex、Claude Code 和 Antigravity CLI
 </p>
 
+> [!IMPORTANT]
+> **Windows 版首次启动需要密码，请私下联系[作者 @liangc001](https://github.com/liangc001) 获取。**
+>
+> 启动密码仅用于解锁软件。请自行配置服务商 API Key。请勿在公开 Issue 或截图中分享密码、Key、订阅链接或配置文件。
+
 <p align="center">
   <a href="https://github.com/liangc001/codex-api-manager/releases/latest/download/Codex-API-Manager.exe"><img src="https://img.shields.io/badge/下载_Windows_EXE-39be84?style=for-the-badge" alt="下载 Windows EXE"></a>
 </p>

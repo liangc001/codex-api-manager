@@ -46,3 +46,15 @@ archive/
 agy-accounts.enc
 
 agy-account-recovery.enc
+
+# Local handoff, portable exports and private network configuration
+HANDOFF-PRIVATE*
+*.switchboard
+*.bak
+*.private.*
+*.ovpn
+*.pfx
+*.p12
+*.key
+vpn/cores/
+vpn/runtime/

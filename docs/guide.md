@@ -4,7 +4,9 @@
 
 [下载 Windows 便携版](https://github.com/liangc001/codex-api-manager/releases/latest) · [所有版本](https://github.com/liangc001/codex-api-manager/releases)
 
-下载 EXE，放到有写入权限的文件夹后双击。首次启动进入操作教程，自行添加 API。软件不附带任何服务商 Key 或个人配置。
+**首次启动需要密码，请私下联系[作者 @liangc001](https://github.com/liangc001) 获取。** 请勿在公开 Issue 中发送密码、API Key、订阅链接或配置文件。
+
+将下载的 EXE 放到有写入权限的文件夹，双击启动，输入密码后按引导添加自己的 API。换电脑或 Windows 用户后需要重新输入密码。详见[启动登录](access.md)。
 
 Windows 10/11 x64 便携桌面工具。双击 `Codex-API-Manager.exe`，无需安装 Node.js 或打开浏览器。软件配置、日志、备份和缓存全部保存在 EXE 旁的 `data` 文件夹。首次启动 API 列表为空，不预置服务商，不自动导入本机密钥。
 
